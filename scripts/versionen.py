@@ -75,7 +75,23 @@ for sperre in ("Cargo.lock",):
             "wird nicht angehoben (in `extra-files` ergänzen)"
         )
 
-# 4. Eine Kennung für das Fenster: App-ID (main.rs), Starter, Flatpak,
+# 4. Die Sperrdatei trägt überall die Version des Arbeitsbereichs.
+#
+# Gefunden 2026-11-24: `crates/spielnetz` entstand auf einem Branch, der die
+# Version noch 3.1.0 nannte; release-please hatte den Arbeitsbereich inzwischen
+# auf 3.1.1 gehoben. Nach dem Merge stand `sprechwerk-spielnetz = 3.1.0` in
+# `Cargo.lock` — und **jeder** Bau mit `--locked` scheiterte (Clippy auf Windows
+# und macOS, die Pakete, der Server für Linux). Der PR war grün, weil nur die
+# Paket-Läufe `--locked` benutzen. Diese Prüfung ist billiger als ein Release.
+for paket in toml("Cargo.lock")["package"]:
+    if paket["name"].startswith("sprechwerk-") and "source" not in paket:
+        if paket["version"] != version:
+            befunde.append(
+                f"Cargo.lock: {paket['name']} steht auf {paket['version']}, "
+                f"der Arbeitsbereich auf {version} — `cargo update --workspace` laufen lassen"
+            )
+
+# 5. Eine Kennung für das Fenster: App-ID (main.rs), Starter, Flatpak,
 #    Metainfo. Weichen sie ab, findet der Schreibtisch Symbol und Starter nicht.
 kennung = "de.weppelmann.Sprechwerk"
 haupt = (WURZEL / "crates/fenster/src/main.rs").read_text(encoding="utf-8")
