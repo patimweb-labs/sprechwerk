@@ -23,6 +23,11 @@ pub trait Kern {
     fn audio_stand(&self) -> AudioStand;
     /// Eine geladene Datei entschlüsselt (Bild für Vorschau und Betrachter).
     fn datei(&self, id: &str) -> Option<Vec<u8>>;
+    /// Was in der Verschlüsselung klemmt (`None` = nichts).
+    ///
+    /// Der Client rechnet das aus (wer der Schlüsselwart ist, warum ein Paket
+    /// abgelehnt wurde) — die Oberfläche zeigt es nur an.
+    fn notiz(&self) -> Option<String>;
 }
 
 impl Kern for Client {
@@ -34,6 +39,9 @@ impl Kern for Client {
     }
     fn datei(&self, id: &str) -> Option<Vec<u8>> {
         Client::datei(self, id)
+    }
+    fn notiz(&self) -> Option<String> {
+        Client::notiz(self)
     }
 }
 
@@ -103,13 +111,13 @@ impl<K: Kern> Fenster<K> {
         aktionen.extend(self.o.sprechtest_aufraeumen());
         if self.o.sprechtest || self.o.ansicht == Ansicht::Einstellungen {
             // Der Pegel im Sprechtest lebt: 20 Bilder je Sekunde.
-            self.o.audio = self.kern.audio_stand();
+            self.o.audio_melden(&self.kern.audio_stand());
             if self.o.audio.laeuft {
                 ctx.request_repaint_after(Duration::from_millis(50));
             }
         }
         if self.o.verbunden() {
-            self.o.audio = self.kern.audio_stand();
+            self.o.audio_melden(&self.kern.audio_stand());
             // Pegel und „spricht" leben: zehn Bilder je Sekunde genügen.
             ctx.request_repaint_after(Duration::from_millis(100));
             if self.takt.is_none_or(|t| t.elapsed() >= TAKT) {
@@ -119,6 +127,11 @@ impl<K: Kern> Fenster<K> {
             }
         } else {
             self.takt = None;
+        }
+        // Was in der Verschlüsselung klemmt, gehört ins Bild: sonst wartet man
+        // auf einen Schlüssel, der längst abgelehnt wurde.
+        if let Some(notiz) = self.kern.notiz() {
+            self.o.notiz_melden(&notiz);
         }
         self.sprechtaste(ctx, &mut aktionen);
         self.hineinziehen(ctx, &mut aktionen);

@@ -1139,6 +1139,12 @@
     "es": "Solicitar clave",
     "fr": "Demander la clé"
   },
+  "room.key_note": {
+    "de": "Verschlüsselung: {}",
+    "en": "Encryption: {}",
+    "es": "Cifrado: {}",
+    "fr": "Chiffrement : {}"
+  },
   "time.now": {
     "de": "gerade eben",
     "en": "just now",
@@ -1972,5 +1978,17 @@
     "en": "not connected",
     "es": "no conectado",
     "fr": "non connecté"
+  },
+  "audio.gestoert": {
+    "de": "Ton gestört: {}",
+    "en": "Audio problem: {}",
+    "es": "Problema de audio: {}",
+    "fr": "Problème audio : {}"
+  },
+  "audio.stille": {
+    "de": "Es kommt Stille aus dem Mikrofon: Freigabe in den Systemeinstellungen prüfen (macOS: Datenschutz & Sicherheit → Mikrofon) oder ein anderes Gerät wählen.",
+    "en": "The microphone delivers silence: check the permission in System Settings (macOS: Privacy & Security → Microphone) or pick another device.",
+    "es": "El micrófono entrega silencio: revisa el permiso en los ajustes del sistema o elige otro dispositivo.",
+    "fr": "Le micro ne délivre que du silence : vérifiez l'autorisation dans les réglages système ou choisissez un autre appareil."
   }
 }

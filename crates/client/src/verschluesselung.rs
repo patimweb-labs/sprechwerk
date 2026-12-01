@@ -189,7 +189,11 @@ impl Schluesselverwaltung {
         self.notiz.lock().ok().and_then(|n| n.clone())
     }
 
-    fn setze_notiz(&self, text: Option<String>) {
+    /// Setzt die Notiz für die Oberfläche (z. B. bei einem abgelehnten Paket).
+    ///
+    /// Öffentlich, damit der Netzrand einen Grund melden kann, statt ihn nur
+    /// auf `stderr` zu schreiben — den sieht beim Start aus dem Finder niemand.
+    pub fn setze_notiz(&self, text: Option<String>) {
         if let Ok(mut n) = self.notiz.lock() {
             *n = text;
         }
@@ -262,9 +266,8 @@ impl Schluesselverwaltung {
             }
         }
         if !Self::bin_wart(ich, mitglieder, raum) {
-            self.setze_notiz(Some(
-                "Verschlüsselter Raum: warte auf den Schlüssel des Raums".to_string(),
-            ));
+            // Kurz gehalten: die Oberfläche stellt „Verschlüsselung: " davor.
+            self.setze_notiz(Some("warte auf den Schlüssel des Raums".to_string()));
             // Vielleicht ging das Paket verloren — dann selbst nachfragen.
             // Nicht bei jedem Aufruf (das wäre Funklärm), sondern im Abstand.
             let fällig = {
