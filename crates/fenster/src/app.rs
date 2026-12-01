@@ -8,7 +8,7 @@ use crate::ansichten;
 use crate::logik::{self, Sprechtaste};
 use crate::modell::{Ansicht, Oberflaeche};
 use crate::thema::{self, Thema};
-use eframe::egui::{self, PointerButton};
+use eframe::egui;
 use sprechwerk_client::sitzung::{Aktion, Meldung};
 use sprechwerk_client::{AudioStand, Client};
 use sprechwerk_ipc::Befehl;
@@ -59,6 +59,8 @@ pub struct Fenster<K: Kern> {
     speicher: Zwischenspeicher,
     /// Stand des Chats beim letzten Bild — ein Wechsel ändert die Fenstergröße.
     eingeklappt_zuletzt: Option<bool>,
+    /// Stand der Sprechtaste (Druck kann zwischen zwei Bildern liegen).
+    waechter: logik::Sprechtastenwaechter,
     /// Zuletzt gesehene Breite mit Chat und kompakt — jede kommt zurück,
     /// wenn man wieder in diesen Zustand wechselt.
     breite_mit_chat: Option<f32>,
@@ -75,6 +77,7 @@ impl<K: Kern> Fenster<K> {
             meldungen,
             o,
             angewandt: None,
+            waechter: logik::Sprechtastenwaechter::default(),
             takt: None,
             speicher: Zwischenspeicher::default(),
             eingeklappt_zuletzt: None,
@@ -231,25 +234,58 @@ impl<K: Kern> Fenster<K> {
         }
     }
 
-    /// Push-to-Talk: Taste oder Maus 4/5, nur solange das Fenster den Fokus
+    /// Push-to-Talk: Taste oder Maustaste, nur solange das Fenster den Fokus
     /// hat. In einem Eingabefeld zählt eine schreibende Taste nicht.
+    ///
+    /// Gelesen werden **Zustand und Ereignis**: ein kurzer Druck auf eine
+    /// Maustaste, der zwischen zwei Bildern beginnt und endet, steht nur im
+    /// Ereignis. Der Wächter behält ihn (siehe `logik::Sprechtastenwaechter`).
     fn sprechtaste(&mut self, ctx: &egui::Context, aktionen: &mut Vec<Aktion>) {
         if !self.o.einstellungen.push_to_talk || self.o.taste_aufnehmen {
+            // Schalter aus oder die Taste wird gerade gewählt: loslassen, sonst
+            // bliebe das Mikrofon offen, wenn der Schalter mitten im Sprechen
+            // umgelegt wird.
+            if self.waechter.zuruecksetzen() {
+                aktionen.extend(self.o.sprechen(false));
+            }
             return;
         }
         let Some(taste) = Sprechtaste::aus_name(&self.o.einstellungen.ptt_taste) else {
+            // Unbekannter Name in der Einstellungsdatei (von Hand bearbeitet):
+            // lieber loslassen als stumm hängen bleiben.
+            if self.waechter.zuruecksetzen() {
+                aktionen.extend(self.o.sprechen(false));
+            }
             return;
         };
         let tippt = ctx.egui_wants_keyboard_input();
-        let gedrueckt = ctx.input(|i| {
-            i.focused
-                && match taste {
-                    Sprechtaste::Maus4 => i.pointer.button_down(PointerButton::Extra1),
-                    Sprechtaste::Maus5 => i.pointer.button_down(PointerButton::Extra2),
-                    Sprechtaste::Taste(k) => i.key_down(k) && !(tippt && taste.schreibt()),
+        let (jetzt, gedrueckt) = ctx.input(|i| {
+            if !i.focused {
+                return (false, false);
+            }
+            match taste {
+                Sprechtaste::Maus(knopf) => (
+                    i.pointer.button_down(knopf.egui()),
+                    i.pointer.button_pressed(knopf.egui()),
+                ),
+                Sprechtaste::Taste(k) => {
+                    let zaehlt = !(tippt && taste.schreibt());
+                    let ereignis = i.events.iter().any(|e| {
+                        matches!(
+                            e,
+                            egui::Event::Key {
+                                key,
+                                pressed: true,
+                                ..
+                            } if *key == k
+                        )
+                    });
+                    (i.key_down(k) && zaehlt, ereignis && zaehlt)
                 }
+            }
         });
-        aktionen.extend(self.o.sprechen(gedrueckt));
+        let an = self.waechter.pflegen(jetzt, gedrueckt);
+        aktionen.extend(self.o.sprechen(an));
     }
 }
 

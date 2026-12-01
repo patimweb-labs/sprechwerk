@@ -112,6 +112,22 @@ impl Steuerung {
     }
 }
 
+/// Legt den eigenen Aufnahmeblock auf die Wiedergabe (Selbsthören).
+///
+/// `eigen` ist der jüngste Block vom Mikrofon (Gleitkomma, wie `senden` ihn
+/// führt), `taub` schaltet die Wiedergabe ganz ab. Antwortet, ob gemischt
+/// wurde — die Wiedergabe muss danach **einmal** geschrieben werden, nicht
+/// zweimal.
+fn selbsthoeren_mischen(block: &mut [i16], eigen: Option<&[f32]>, taub: bool) -> bool {
+    match eigen {
+        Some(eigen) if !taub => {
+            pcm::dazu_mischen(block, &pcm::nach_i16(eigen));
+            true
+        }
+        _ => false,
+    }
+}
+
 /// Ein laufender Sprachpfad mit Gerät.
 pub struct Pfad {
     steuerung: Arc<Steuerung>,
@@ -161,6 +177,10 @@ impl Pfad {
         }
         let (sende_tx, zu_senden) = mpsc::channel::<Vec<u8>>();
         let (stell_tx, stell_rx) = mpsc::channel::<Sendeeinstellungen>();
+        // Selbsthören: der Aufnahmethread reicht seinen Block an den
+        // Wiedergabethread weiter. Ein eigener Kanal, weil das **kein**
+        // Netzverkehr ist — es geht nirgends hinaus und kommt nirgends her.
+        let (selbst_tx, selbst_rx) = mpsc::channel::<Vec<f32>>();
         // Das Gerät wird **im** Thread geöffnet: ein cpal-Strom gehört dem
         // Thread, der ihn gebaut hat.
         let (start_tx, start_rx) = mpsc::channel::<Result<String, String>>();
@@ -170,6 +190,7 @@ impl Pfad {
             let pegel = pegel.clone();
             let laeuft = laeuft.clone();
             let einstellungen_start = einstellungen.clone();
+            let selbsthoeren_start = einstellungen.selbsthoeren;
             std::thread::Builder::new()
                 .name("sprechwerk-aufnahme".into())
                 .spawn(move || {
@@ -193,8 +214,10 @@ impl Pfad {
                     let name = quelle.name();
                     let _ = start_tx.send(Ok(name.clone()));
                     let mut roh = vec![0u8; pcm::RAHMEN_BYTES];
+                    let mut selbsthoeren = selbsthoeren_start;
                     while laeuft.load(Ordering::Relaxed) {
                         while let Ok(neu) = stell_rx.try_recv() {
+                            selbsthoeren = neu.selbsthoeren;
                             sender.einstellen(neu);
                         }
                         if let Err(fehler) = quelle.lies(&mut roh) {
@@ -203,6 +226,13 @@ impl Pfad {
                         }
                         let werte = pcm::bytes_nach_i16(&roh);
                         let mut block = pcm::nach_f32(&werte);
+                        // Vor der Sendeverarbeitung abgegriffen und **ohne**
+                        // Sperre für Schwelle und Noisegate: beim Sprechtest
+                        // will man sich auch leise hören, und mit gedrückter
+                        // Sprechtaste erst recht.
+                        if selbsthoeren {
+                            let _ = selbst_tx.send(block.clone());
+                        }
                         // Referenz nachreichen: was in der Zwischenzeit
                         // abgespielt wurde, ist genau das, was das Mikrofon
                         // als Echo hört.
@@ -261,6 +291,10 @@ impl Pfad {
                     let _ = start_wtx.send(Ok(senke.name()));
                     let mut empfaenger = Empfänger::neu();
                     let mut takt = Instant::now();
+                    // Der jüngste eigene Block zählt; ältere fallen weg, statt
+                    // eine Warteschlange zu bilden. Selbsthören soll **jetzt**
+                    // zu hören sein, nicht mit Verzögerung nachhinken.
+                    let mut eigener: Option<Vec<f32>> = None;
                     while laeuft.load(Ordering::Relaxed) {
                         while let Ok(d) = zu_hoeren_channel.try_recv() {
                             // Taub: nichts annehmen. So kommt gar nichts erst in
@@ -269,21 +303,33 @@ impl Pfad {
                                 empfaenger.nimm(&d);
                             }
                         }
-                        let block = if steuerung.ist_taub() {
+                        while let Ok(b) = selbst_rx.try_recv() {
+                            eigener = Some(b);
+                        }
+                        let taub = steuerung.ist_taub();
+                        let mut block = if taub {
                             vec![0i16; pcm::RAHMEN_SAMPLES]
                         } else {
                             empfaenger.naechster_block()
                         };
-                        if senke.schreibe(&pcm::i16_nach_bytes(&block)).is_err() {
-                            break;
-                        }
                         // Für die Echounterdrückung merken, was gerade
-                        // hinausging (als Gleitkomma, wie AEC3 es braucht).
+                        // hinausgeht (als Gleitkomma, wie AEC3 es braucht).
+                        // **Nur** die Stimmen aus dem Netz: das Selbsthören
+                        // gehört nicht in die Referenz, sonst rechnete die
+                        // Echounterdrückung die eigene Stimme aus dem Sendeweg
+                        // heraus und die anderen hörten einen halben Sprecher.
                         if let Ok(mut puffer) = gehoert_ausgabe.lock() {
                             puffer.push_back(pcm::nach_f32(&block));
                             while puffer.len() > 100 {
                                 puffer.pop_front();
                             }
+                        }
+                        // Danach das eigene Mikrofon dazumischen — gehört,
+                        // aber nicht gesendet und nicht als Echo gerechnet.
+                        let eigen = eigener.take();
+                        selbsthoeren_mischen(&mut block, eigen.as_deref(), taub);
+                        if senke.schreibe(&pcm::i16_nach_bytes(&block)).is_err() {
+                            break;
                         }
                         // Fester Takt: 20 ms je Block, Drift wird ausgeglichen.
                         takt += TAKT;
@@ -401,6 +447,24 @@ mod tests {
         s.taste_setzen(true);
         s.stumm_setzen(true);
         assert!(!s.senden_erlaubt(), "stumm hat Vorrang");
+    }
+
+    #[test]
+    fn selbsthoeren_legt_das_mikrofon_auf_die_wiedergabe() {
+        let mut block = vec![0i16; 4];
+        // Eigener Ton: halbe Aussteuerung.
+        let eigen = vec![0.5f32; 4];
+        assert!(selbsthoeren_mischen(&mut block, Some(&eigen), false));
+        // 0.5 geht durch die weiche Begrenzung (tanh) auf 0.46 — rund 15 000.
+        assert!(block.iter().all(|w| *w > 14_000), "{block:?}");
+        // Ohne eigenen Block bleibt es still.
+        let mut still = vec![0i16; 4];
+        assert!(!selbsthoeren_mischen(&mut still, None, false));
+        assert_eq!(still, vec![0i16; 4]);
+        // Taub: nichts, auch nicht das eigene Mikrofon.
+        let mut taub = vec![0i16; 4];
+        assert!(!selbsthoeren_mischen(&mut taub, Some(&eigen), true));
+        assert_eq!(taub, vec![0i16; 4]);
     }
 
     #[test]

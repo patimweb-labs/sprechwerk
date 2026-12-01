@@ -131,6 +131,36 @@ schlechter unterdrückt — das ist bei jedem AEC so; und ändert sich der Raum
 (jemand läuft herum), braucht der Filter einen Moment. Kopfhörer bleiben die
 bessere Wahl, wenn man sie hat.
 
+## Selbsthören (Mithören des eigenen Mikrofons)
+
+Der Sprechtest legt den eigenen Ton auf den Ausgang (`Selbsthoeren` in den
+Einstellungen, Vorgabe an). Ohne das bleibt von einem „Mikrofontest" nur ein
+Pegelbalken — man sieht, dass etwas ankommt, aber nicht, *was*.
+
+```
+Aufnahme ──┬──► Sender (AEC, RNNoise, Gate, Opus) ──► Netz
+           └──► Kanal ──► Wiedergabe (dazugemischt) ──► Lautsprecher
+```
+
+Drei Punkte, die man dabei falsch machen kann:
+
+1. **Der eigene Block kommt vor dem Gate ab.** Sonst hört man sich nur, wenn
+   man laut genug spricht — beim Test der falsche Beweis. Was man hört, ist
+   also nicht genau das, was die anderen hören (dafür gibt es keinen Ersatz für
+   eine zweite Person).
+2. **Der Block gehört nicht in die Echoreferenz.** Er wird erst *nach* dem
+   Ablegen der Referenz dazugemischt. Stünde er darin, rechnete AEC3 die eigene
+   Stimme aus dem Sendeweg heraus — die anderen hörten einen halben Sprecher,
+   und der Fehler sähe nach einem kaputten Mikrofon aus.
+3. **Der jüngste Block zählt.** Der Kanal wird je 20-ms-Takt geleert und nur der
+   letzte Block genommen; eine Warteschlange würde die eigene Stimme immer
+   weiter hinterherhinken lassen. Gemessen wird das nicht — es ist eine
+   Reihenfolge, kein Wert.
+
+Ein eigener Kanal, keine Sperre: der Aufnahmethread schiebt, der
+Wiedergabethread nimmt. Bei abgeschaltetem Selbsthören wird nichts gesendet und
+nichts gemischt.
+
 ## Niemals die eigene Wiedergabe aufnehmen
 
 Drei Regeln, damit niemand sich selbst oder die anderen doppelt hört:

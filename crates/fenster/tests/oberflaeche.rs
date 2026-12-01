@@ -679,10 +679,129 @@ fn sprechtest_ohne_verbindung_oeffnet_das_mikrofon() {
     o.ansicht = Ansicht::Einstellungen;
     let (mut h, kern) = fenster(o, (1100.0, 2400.0));
     h.run();
+    // Der Schalter fürs Selbsthören muss auf dieser Seite stehen: ein
+    // Sprechtest, bei dem man nichts hört, ist keiner.
+    assert!(
+        h.query_by_label("Mich selbst hören").is_some(),
+        "Selbsthören ist ein Schalter in den Einstellungen"
+    );
     h.get_by_label("Sprechtest starten").click();
     h.run();
-    assert!(kern.0.borrow().contains(&Aktion::AudioStarten));
+    assert!(kern
+        .0
+        .borrow()
+        .iter()
+        .any(|a| matches!(a, Aktion::AudioStarten(_))));
     assert!(h.query_by_label("Sprechtest beenden").is_some());
+}
+
+/// Ein Druck auf eine Maustaste, wie ihn die Fensterschicht liefert.
+fn maustaste(h: &mut Harness<'static, Stand>, knopf: egui::PointerButton, unten: bool) {
+    h.input_mut().focused = true;
+    h.input_mut().events.push(egui::Event::PointerButton {
+        pos: egui::pos2(20.0, 20.0),
+        button: knopf,
+        pressed: unten,
+        modifiers: egui::Modifiers::default(),
+    });
+}
+
+#[test]
+fn passwortfeld_steht_beim_server_dem_es_gehoert() {
+    // Das Passwort ist keine Eigenschaft des Rechners, sondern des Servers:
+    // das Feld gehört in den Eintrag, dessen Adresse im Titel steht.
+    let mut o = Oberflaeche::neu(einstellungen(), Zustand::neu());
+    o.ansicht = Ansicht::Server;
+    o.passwort_offen = Some("verein.example:7443".into());
+    o.einstellungen
+        .merke_passwort("verein.example:7443", "geheim");
+    let (mut h, _) = fenster(o, (1100.0, 900.0));
+    h.run();
+    assert!(
+        h.query_by_label("Serverpasswort").is_some(),
+        "ein Feld für das Passwort"
+    );
+    assert!(
+        h.query_by_label("Gilt nur für verein.example:7443. Wird nur auf diesem Rechner gemerkt.")
+            .is_some(),
+        "und es sagt, zu welchem Server es gehört"
+    );
+    if let Some(ziel) = std::env::var_os("SPRECHWERK_SCHMALBILDER") {
+        let bild = h.render().expect("zeichnen (wgpu)");
+        bild.save(std::path::Path::new(&ziel).join("server-passwort.png"))
+            .unwrap();
+    }
+}
+
+#[test]
+fn sprechtaste_auf_der_seitentaste_spricht() {
+    // Die Seitentaste („Maus 4") ist die übliche Sprechtaste. Sie kommt als
+    // `PointerButton::Extra1` — und muss auch dann zählen, wenn Druck und
+    // Loslassen zwischen zwei Bilder fallen.
+    let mut o = verbunden(Role::Mitglied, Ansicht::Raeume);
+    o.einstellungen.push_to_talk = true;
+    o.einstellungen.ptt_taste = "Maus 4".into();
+    let (mut h, kern) = fenster(o, (1100.0, 800.0));
+    h.run();
+    kern.0.borrow_mut().clear();
+    maustaste(&mut h, egui::PointerButton::Extra1, true);
+    h.run();
+    assert!(
+        kern.0.borrow().contains(&Aktion::Sprechtaste(true)),
+        "Seitentaste öffnet das Mikrofon: {:?}",
+        kern.0.borrow()
+    );
+}
+
+#[test]
+fn kurzer_druck_auf_die_sprechtaste_geht_nicht_verloren() {
+    // Druck und Loslassen im selben Bild: der Zustand allein wäre schon wieder
+    // „oben", das Ereignis nicht. Ohne den Wächter hörte man nichts.
+    let mut o = verbunden(Role::Mitglied, Ansicht::Raeume);
+    o.einstellungen.push_to_talk = true;
+    o.einstellungen.ptt_taste = "F8".into();
+    let (mut h, kern) = fenster(o, (1100.0, 800.0));
+    h.run();
+    kern.0.borrow_mut().clear();
+    h.input_mut().focused = true;
+    h.input_mut().events.push(egui::Event::Key {
+        key: egui::Key::F8,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::default(),
+    });
+    h.input_mut().events.push(egui::Event::Key {
+        key: egui::Key::F8,
+        physical_key: None,
+        pressed: false,
+        repeat: false,
+        modifiers: egui::Modifiers::default(),
+    });
+    h.step();
+    assert!(
+        kern.0.borrow().contains(&Aktion::Sprechtaste(true)),
+        "auch ein Husch zählt: {:?}",
+        kern.0.borrow()
+    );
+}
+
+#[test]
+fn sprechtaste_laesst_sich_auf_die_mittlere_maustaste_legen() {
+    // „Maus mitte" gibt es erst seit dieser Fassung: die Einstellungsseite
+    // muss sie aufnehmen — und zwar den **neuen** Druck, nicht den Klick, mit
+    // dem man „Ändern" gedrückt hat.
+    let mut o = Oberflaeche::neu(einstellungen(), Zustand::neu());
+    o.ansicht = Ansicht::Einstellungen;
+    o.einstellungen.push_to_talk = true;
+    o.taste_aufnehmen = true;
+    let (mut h, _) = fenster(o, (1100.0, 2400.0));
+    h.run();
+    maustaste(&mut h, egui::PointerButton::Middle, true);
+    h.step();
+    let h2 = &h;
+    let taste = h2.state().0.o.einstellungen.ptt_taste.clone();
+    assert_eq!(taste, "Maus mitte");
 }
 
 #[test]

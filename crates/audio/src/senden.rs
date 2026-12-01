@@ -37,6 +37,13 @@ pub struct Sendeeinstellungen {
     pub paritaet: bool,
     /// Echounterdrückung: die eigene Wiedergabe aus der Aufnahme rechnen.
     pub echounterdrueckung: bool,
+    /// Selbsthören: das eigene Mikrofon auf die Wiedergabe legen.
+    ///
+    /// Der Sprechtest braucht das („höre ich mich?“), und mit Kopfhörern ist
+    /// es auch im Gespräch angenehm. Es ist **kein** Teil der Echoreferenz:
+    /// sonst rechnete die Echounterdrückung die eigene Stimme aus dem
+    /// Sendeweg heraus, und die anderen hörten einen halben Sprecher.
+    pub selbsthoeren: bool,
 }
 
 impl Default for Sendeeinstellungen {
@@ -48,6 +55,7 @@ impl Default for Sendeeinstellungen {
             vorlauf_ms: 60,
             paritaet: true,
             echounterdrueckung: true,
+            selbsthoeren: false,
         }
     }
 }

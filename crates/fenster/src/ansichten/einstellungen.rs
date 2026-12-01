@@ -6,11 +6,11 @@
 //! sie auf den laufenden Sprechpfad an.
 
 use super::{hauptknopf, karte, knopf, seitenkopf, text, Icon};
-use crate::logik::{self, Sprechtaste};
+use crate::logik::{self, Mausknopf, Sprechtaste};
 use crate::modell::{Laden, Oberflaeche};
 use crate::texte::{rolle, t, tf, Sprache};
 use crate::thema::{self, Thema, Ton};
-use eframe::egui::{self, PointerButton, RichText};
+use eframe::egui::{self, RichText};
 use sprechwerk_client::audio::Geraet;
 use sprechwerk_client::sitzung::Aktion;
 use sprechwerk_ipc::Verbindung;
@@ -119,6 +119,25 @@ pub fn zeigen(ui: &mut egui::Ui, o: &mut Oberflaeche, aktionen: &mut Vec<Aktion>
                     }
                 });
 
+                // Selbsthören: das Mikrofon auf die Wiedergabe legen, damit der
+                // Sprechtest überhaupt etwas zu hören gibt. Steht hier, weil es
+                // zum Test gehört — ein Schalter weiter unten wäre nicht zu
+                // finden, wenn man wissen will, ob man ankommt.
+                let mut selbsthoeren = o.einstellungen.selbsthoeren;
+                let geaendert = schalter(
+                    ui,
+                    &f,
+                    &mut selbsthoeren,
+                    &t(s, "set.monitor"),
+                    &t(s, "set.monitor.hint"),
+                )
+                .changed();
+                if geaendert {
+                    o.einstellungen.selbsthoeren = selbsthoeren;
+                    // Sofort auf den laufenden Pfad (Sprechtest, Verbindung).
+                    aktionen.push(o.speichern());
+                }
+
                 // Pegel und Schwelle in einem Balken; daneben das Sprechlicht.
                 let ptt = o.einstellungen.push_to_talk;
                 let pegel = if o.audio.laeuft && !o.audio.stumm {
@@ -182,13 +201,13 @@ pub fn zeigen(ui: &mut egui::Ui, o: &mut Oberflaeche, aktionen: &mut Vec<Aktion>
                     },
                 );
                 ui.add_space(thema::SPACE_2);
-                schalter(
-                    ui,
-                    &f,
-                    &mut o.einstellungen.push_to_talk,
-                    &t(s, "set.ptt"),
-                    "",
-                );
+                let mut ptt = o.einstellungen.push_to_talk;
+                if schalter(ui, &f, &mut ptt, &t(s, "set.ptt"), "").changed() {
+                    o.einstellungen.push_to_talk = ptt;
+                    // Der Schalter wirkt im laufenden Pfad (Steuerung), nicht
+                    // erst beim nächsten Start — also sofort speichern.
+                    aktionen.push(o.speichern());
+                }
                 if o.einstellungen.push_to_talk {
                     let warnung = (o.einstellungen.ptt_taste == "Leertaste")
                         .then(|| t(s, "set.key.space_warn"));
@@ -204,6 +223,12 @@ pub fn zeigen(ui: &mut egui::Ui, o: &mut Oberflaeche, aktionen: &mut Vec<Aktion>
                                     if let Some(neu) = gedrueckte_taste(ui) {
                                         o.einstellungen.ptt_taste = neu.name();
                                         o.taste_aufnehmen = false;
+                                        // Sofort merken: eine Sprechtaste, die
+                                        // erst beim nächsten „Speichern" gilt,
+                                        // ist nach einem Neustart wieder weg —
+                                        // und dann sucht man den Fehler beim
+                                        // Server statt in der Datei.
+                                        aktionen.push(o.speichern());
                                     }
                                     if ui.button(t(s, "set.key.cancel")).clicked() {
                                         o.taste_aufnehmen = false;
@@ -336,9 +361,17 @@ fn balkenbreite(ui: &egui::Ui) -> f32 {
     (feldbreite(ui) - thema::SPACE_8 * 2.0).max(thema::SPACE_8)
 }
 
-/// Häkchen mit Erklärung darunter (umbrechend).
-fn schalter(ui: &mut egui::Ui, f: &thema::Farben, wert: &mut bool, titel: &str, hinweis: &str) {
-    ui.checkbox(wert, titel);
+/// Häkchen mit Erklärung darunter (umbrechend). Gibt die Antwort des Häkchens
+/// zurück: wer auf eine Änderung reagieren will (speichern, anwenden), braucht
+/// `changed()`.
+fn schalter(
+    ui: &mut egui::Ui,
+    f: &thema::Farben,
+    wert: &mut bool,
+    titel: &str,
+    hinweis: &str,
+) -> egui::Response {
+    let antwort = ui.checkbox(wert, titel);
     if !hinweis.is_empty() {
         ui.horizontal_top(|ui| {
             ui.add_space(thema::SPACE_5);
@@ -351,6 +384,7 @@ fn schalter(ui: &mut egui::Ui, f: &thema::Farben, wert: &mut bool, titel: &str, 
         });
     }
     ui.add_space(thema::SPACE_1);
+    antwort
 }
 
 fn geraetewahl(
@@ -405,14 +439,17 @@ fn geraetewahl(
     });
 }
 
-/// Die nächste gedrückte Taste (oder Maus 4/5) für die Sprechtaste.
+/// Die nächste gedrückte Taste oder Maustaste für die Sprechtaste.
+///
+/// **Ereignisse, nicht Zustand**: `button_down` wäre auch dann wahr, wenn der
+/// Knopf schon gedrückt war, als das Feld aufging — und die Maustaste, mit der
+/// man „Ändern" angeklickt hat, ist genau das. Gefragt ist der **neue** Druck.
 fn gedrueckte_taste(ui: &egui::Ui) -> Option<Sprechtaste> {
     ui.input(|i| {
-        if i.pointer.button_pressed(PointerButton::Extra1) {
-            return Some(Sprechtaste::Maus4);
-        }
-        if i.pointer.button_pressed(PointerButton::Extra2) {
-            return Some(Sprechtaste::Maus5);
+        for knopf in [Mausknopf::Mitte, Mausknopf::Seite1, Mausknopf::Seite2] {
+            if i.pointer.button_pressed(knopf.egui()) {
+                return Some(Sprechtaste::Maus(knopf));
+            }
         }
         i.events.iter().find_map(|e| match e {
             egui::Event::Key {

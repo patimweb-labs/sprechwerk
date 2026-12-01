@@ -66,6 +66,12 @@ Sprechtaste schneidet also nichts ab. Je Sprecher ein eigener Jitter-Puffer,
 gemischt wird im Client. Der Server verteilt nur, mischt nichts und prüft das
 Rederecht. Wer stumm oder taub schaltet, sieht das an sich selbst und an anderen.
 
+Die Sprechtaste ist frei wählbar: eine Taste, die Mausradtaste oder eine
+Seitentaste („Maus 4/5") — gelesen werden Zustand und Ereignis, damit auch ein
+kurzer Druck nicht verlorengeht. Der **Sprechtest** öffnet das Mikrofon ohne
+Verbindung, zeigt den Pegel und legt den eigenen Ton auf den Ausgang, sodass man
+sich hört („Selbsthören", Vorgabe an; mit Kopfhörern).
+
 **Text.** Ein Chat je Raum, Verlauf dauerhaft. Löschen kann der Verfasser weich
 („Nachricht gelöscht" bleibt stehen), ein Moderator hart; eine Aufbewahrungsfrist
 räumt nach Plan auf. Dazu:
@@ -474,7 +480,8 @@ Betreiber.
 
 Im Fenster liegen nur die eigene Schlüsseldatei, die Serverschlüssel für den
 Chat (`serverschluessel.json`), die gemerkten Server mit ihren Fingerabdrücken
-und die Einstellungen — darin, wenn man es so will, das Serverpasswort.
+und die Einstellungen — darin, wenn man es so will, die Serverpasswörter: eines
+**je Server**, nicht eines für alle.
 Schlüsseldateien und Einstellungen sind unter Linux und macOS nur für den
 eigenen Benutzer lesbar (0600, schon beim Anlegen); unter Windows schützt sie
 das Benutzerprofil. Keine Secrets im Code; die Konfiguration kommt aus Datei und
