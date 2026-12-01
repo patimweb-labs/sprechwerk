@@ -115,7 +115,16 @@ HIER=\$(dirname "\$(readlink -f "\$0")")
 exec "\$HIER/usr/bin/${programm}" "\$@"
 APPRUN
   chmod +x "$dir/AppRun"
-  ARCH=$ARCH "$APPIMAGETOOL" --no-appstream "$dir" "dist/${name}-${VERSION}-${ARCH}.AppImage"
+  # Die Typlaufzeit mitgeben, wenn eine da ist: appimagetool lädt sie sonst
+  # selbst nach, und in einer CI ohne Zutritt zu den Release-Dateien scheitert
+  # das ("Failed to download runtime file"). Lokal ist APPIMAGE_RUNTIME_FILE
+  # meist leer — dann bleibt es beim Nachladen.
+  local laufzeit=()
+  if [ -n "${APPIMAGE_RUNTIME_FILE:-}" ] && [ -f "${APPIMAGE_RUNTIME_FILE}" ]; then
+    laufzeit=(--runtime-file "${APPIMAGE_RUNTIME_FILE}")
+  fi
+  ARCH=$ARCH "$APPIMAGETOOL" --no-appstream "${laufzeit[@]}" "$dir" \
+    "dist/${name}-${VERSION}-${ARCH}.AppImage"
   rm -rf "$dir"
 }
 
