@@ -43,13 +43,6 @@ pub fn zeigen(ui: &mut egui::Ui, o: &mut Oberflaeche, aktionen: &mut Vec<Aktion>
             if name.lost_focus() {
                 aktionen.push(o.speichern());
             }
-            feld(ui, &f, &t(s, "server.password"), None, |ui| {
-                ui.add(
-                    egui::TextEdit::singleline(&mut o.einstellungen.passwort)
-                        .password(true)
-                        .desired_width(feldbreite(ui)),
-                )
-            });
         });
         ui.add_space(thema::SPACE_4);
 
@@ -113,6 +106,7 @@ fn eintrag(
     let mut verbinden = false;
     let mut entfernen = false;
     let mut vergessen = false;
+    let mut passwort_zeigen = false;
     let angeheftet = o.einstellungen.vertrauen_fuer(&fav.server).is_some();
     egui::Sides::new()
         .height(thema::SIZE_CONTROL_LG)
@@ -137,6 +131,10 @@ fn eintrag(
             },
             |ui| {
                 ui.menu_image_button(Icon::Mehr.bild(thema::FONT_SIZE_LG, f.text_muted), |ui| {
+                    if ui.button(t(s, "server.password_edit")).clicked() {
+                        passwort_zeigen = true;
+                        ui.close();
+                    }
                     if ui.button(t(s, "server.remove")).clicked() {
                         entfernen = true;
                         ui.close();
@@ -169,6 +167,36 @@ fn eintrag(
         );
     if verbinden {
         aktionen.push(o.verbinden(&fav.server));
+    }
+    // Das Passwort steht **beim Server**, nicht in einer Karte für alle:
+    // dieselbe Adresse, die verbindet, hält auch das Geheimnis.
+    if passwort_zeigen {
+        // Derselbe Eintrag schließt auch wieder: ein Feld, das aufgeht, und
+        // keinen Weg zurück, wäre eine Falle.
+        o.passwort_offen = if o.passwort_offen.as_deref() == Some(fav.server.as_str()) {
+            None
+        } else {
+            Some(fav.server.clone())
+        };
+    }
+    if o.passwort_offen.as_deref() == Some(fav.server.as_str()) {
+        // Kurz in der Beschriftungsspalte (sie kürzt), die Adresse im Hinweis
+        // darunter: sie ist das, was den Eintrag von den anderen unterscheidet.
+        let titel = t(s, "server.password");
+        let hinweis = tf(s, "server.password_hint", &[&fav.server]);
+        let eingabe = o.einstellungen.passwort_fuer_mut(&fav.server);
+        let antwort = feld(ui, &f, &titel, Some(&hinweis), |ui| {
+            ui.add(
+                egui::TextEdit::singleline(eingabe)
+                    .password(true)
+                    .desired_width(feldbreite(ui)),
+            )
+        });
+        // Tippen schreibt, nicht erst das Verlassen des Feldes: wer tippt und
+        // dann „Verbinden" drückt, soll das Passwort schon gemerkt haben.
+        if antwort.lost_focus() || antwort.changed() {
+            aktionen.push(o.speichern());
+        }
     }
     if entfernen {
         o.dialog = Dialog::ServerEntfernen {
