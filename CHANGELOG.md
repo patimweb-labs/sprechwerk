@@ -1,5 +1,20 @@
 # Changelog
 
+## [3.2.0](https://github.com/patimweb-labs/sprechwerk/compare/v3.1.1...v3.2.0) (2026-12-01)
+
+
+### Neu
+
+* **audio:** Sprechtest hörbar, Sprechtaste erkennt Maustasten und kurze Drücke ([e16120d](https://github.com/patimweb-labs/sprechwerk/commit/e16120d601d2d7e09207324b232175c15038d1ba))
+
+
+### Behoben
+
+* **bau:** Sperrdatei auf 3.1.1 und Werkzeuge vor dem macOS-Paket prüfen ([d084845](https://github.com/patimweb-labs/sprechwerk/commit/d08484548c2b41eba639fee55803d8b8e647e56f))
+* **client:** Serverpasswort gehört zum Server, nicht zum Rechner ([42ba913](https://github.com/patimweb-labs/sprechwerk/commit/42ba9134bef59d616ff2be59602d52469ba2d5be))
+* **linux:** AppImage-Laufzeit mitgeben, statt sie nachladen zu lassen ([f8538a5](https://github.com/patimweb-labs/sprechwerk/commit/f8538a5c177331a995ef14c96fa45eccabc79490))
+* macOS-Bau, Serverpasswort je Server, Sprechtest hörbar, Maustaste als Sprechtaste ([1e658d2](https://github.com/patimweb-labs/sprechwerk/commit/1e658d245c386c5b1fffc27b879cae2271864b51))
+
 ## [3.1.1](https://github.com/patimweb-labs/sprechwerk/compare/v3.1.0...v3.1.1) (2026-11-23)
 
 
