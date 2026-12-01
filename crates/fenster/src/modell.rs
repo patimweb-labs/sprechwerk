@@ -107,6 +107,11 @@ pub struct Oberflaeche {
     pub audio: AudioStand,
     /// Wartet die Einstellungsseite auf die neue Sprechtaste?
     pub taste_aufnehmen: bool,
+    /// Adresse, deren Passwortfeld in der Serverliste offen ist.
+    ///
+    /// Steht im Modell, nicht in der Ansicht: welches Feld offen ist, ist ein
+    /// Zustand, und der hat hier seinen Platz (AGENTS.md §2.1).
+    pub passwort_offen: Option<String>,
     /// Ist die Sprechtaste gerade gedrückt?
     pub spricht: bool,
     pub hinweis: Option<Hinweis>,
@@ -205,7 +210,7 @@ impl Oberflaeche {
         }
         self.sprechtest = an;
         Some(if an {
-            Aktion::AudioStarten
+            Aktion::AudioStarten(Box::new(self.einstellungen.clone()))
         } else {
             Aktion::AudioStoppen
         })
@@ -245,7 +250,7 @@ impl Oberflaeche {
         Aktion::Verbinden {
             server: server.to_string(),
             name: self.einstellungen.name.trim().to_string(),
-            passwort: Some(self.einstellungen.passwort.clone()).filter(|p| !p.is_empty()),
+            passwort: self.einstellungen.passwort_fuer(server).map(str::to_string),
         }
     }
 
@@ -305,6 +310,13 @@ impl Oberflaeche {
 
     pub fn favorit_entfernen(&mut self, server: &str) -> Aktion {
         self.einstellungen.favoriten.retain(|f| f.server != server);
+        // Mit dem Server geht sein Passwort — sonst bliebe ein Geheimnis für
+        // eine Adresse liegen, die niemand mehr benutzt. Erst hier, nicht beim
+        // Öffnen des Dialogs: wer abbricht, behält seinen Server.
+        self.einstellungen.vergiss_passwort(server);
+        if self.passwort_offen.as_deref() == Some(server) {
+            self.passwort_offen = None;
+        }
         self.speichern()
     }
 
@@ -393,12 +405,39 @@ mod tests {
     }
 
     #[test]
+    fn verbinden_nimmt_das_passwort_dieses_servers() {
+        // Zwei Server, zwei Passwörter: wer sich mit B verbindet, schickt das
+        // von B — nicht das von A und nicht das zuletzt getippte.
+        let mut o = Oberflaeche::default();
+        o.einstellungen
+            .merke_passwort("verein-a.example:7443", "geheim-a");
+        o.einstellungen
+            .merke_passwort("verein-b.example:7443", "geheim-b");
+        for (server, erwartet) in [
+            ("verein-b.example:7443", Some("geheim-b")),
+            ("verein-a.example:7443", Some("geheim-a")),
+            ("fremd.example:7443", None),
+        ] {
+            match o.verbinden(server) {
+                Aktion::Verbinden { passwort, .. } => {
+                    assert_eq!(passwort.as_deref(), erwartet, "{server}")
+                }
+                andere => panic!("kein Verbinden: {andere:?}"),
+            }
+        }
+        assert_eq!(
+            o.einstellungen.server, "fremd.example:7443",
+            "die zuletzt benutzte Adresse steht im Modell"
+        );
+    }
+
+    #[test]
     fn sprechtest_oeffnet_und_schliesst_das_mikrofon() {
         let mut o = Oberflaeche {
             ansicht: Ansicht::Einstellungen,
             ..Default::default()
         };
-        assert_eq!(o.sprechtest(true), Some(Aktion::AudioStarten));
+        assert!(matches!(o.sprechtest(true), Some(Aktion::AudioStarten(_))));
         assert_eq!(o.sprechtest(true), None, "läuft schon");
         assert_eq!(o.sprechtest_aufraeumen(), None, "noch in den Einstellungen");
         o.ansicht = Ansicht::Server;

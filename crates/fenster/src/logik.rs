@@ -359,6 +359,46 @@ pub fn darf_sperren(z: &Zustand) -> bool {
     z.meine_rolle() == Some(sprechwerk_domain::Role::Administrator)
 }
 
+/// Behält den Stand der Sprechtaste über die Bilder hinweg.
+///
+/// **Warum nicht einfach `key_down` fragen?** egui liefert je Bild den Zustand
+/// *und* die Ereignisse dazwischen. Ein kurzer Druck — Maustaste rein und
+/// wieder raus, während ein Bild gezeichnet wurde — steht nur in den
+/// Ereignissen. Wer den Zustand allein abfragt, verliert ihn und hört sich
+/// selbst nicht sprechen. Deshalb: Ereignis setzt, Zustand hält, nichts hebt
+/// auf außer „weder gedrückt noch gerade gedrückt worden".
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Sprechtastenwaechter {
+    unten: bool,
+}
+
+impl Sprechtastenwaechter {
+    /// Ein Bild weiterzählen. `jetzt` ist der Zustand, `gedrueckt` das
+    /// Ereignis „in diesem Bild heruntergekommen".
+    pub fn pflegen(&mut self, jetzt: bool, gedrueckt: bool) -> bool {
+        if gedrueckt {
+            self.unten = true;
+        } else if !jetzt {
+            self.unten = false;
+        }
+        self.unten
+    }
+
+    /// Steht die Taste gerade (aus Sicht des Wächters)?
+    pub fn ist_unten(&self) -> bool {
+        self.unten
+    }
+
+    /// Vergessen, ohne zu senden. Antwortet, ob vorher gedrückt war — der
+    /// Aufrufer schickt dann ein Loslassen hinterher, damit das Mikrofon nicht
+    /// offen bleibt.
+    pub fn zuruecksetzen(&mut self) -> bool {
+        let war = self.unten;
+        self.unten = false;
+        war
+    }
+}
+
 /// Darf ich in andere eingreifen (stumm, verschieben, trennen)?
 pub fn darf_eingreifen(z: &Zustand) -> bool {
     matches!(
@@ -367,21 +407,75 @@ pub fn darf_eingreifen(z: &Zustand) -> bool {
     )
 }
 
-/// Eine Sprechtaste: Tastatur oder Maus 4/5.
+/// Eine Sprechtaste: Tastatur oder Maustaste.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sprechtaste {
     Taste(eframe::egui::Key),
-    Maus4,
-    Maus5,
+    Maus(Mausknopf),
+}
+
+/// Die Maustasten, die als Sprechtaste taugen.
+///
+/// **Links und rechts fehlen mit Absicht**: sie gehören der Oberfläche. Wer
+/// sie bindet, spricht bei jedem Klick — und der Knopf, mit dem man die Taste
+/// einstellt, wäre selbst die Sprechtaste. Die mittlere Taste (Mausrad) und die
+/// beiden Seitentasten sind frei.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mausknopf {
+    /// Mausrad drücken („mittlere Maustaste").
+    Mitte,
+    /// Erste Seitentaste — die „Zurück"-Taste, in der Anzeige „Maus 4".
+    Seite1,
+    /// Zweite Seitentaste — „Vor", in der Anzeige „Maus 5".
+    Seite2,
+}
+
+impl Mausknopf {
+    /// Die Taste, wie egui sie führt.
+    ///
+    /// egui kennt fünf Knöpfe; die beiden Seitentasten heißen dort `Extra1`
+    /// und `Extra2`. Was das System daraus macht (Back/Forward oder `Other`),
+    /// entscheidet die Fensterschicht — unter Wayland kommen Seitentasten als
+    /// `Other` und erreichen egui gar nicht (siehe `SPEC.md`).
+    pub fn egui(self) -> eframe::egui::PointerButton {
+        use eframe::egui::PointerButton;
+        match self {
+            Mausknopf::Mitte => PointerButton::Middle,
+            Mausknopf::Seite1 => PointerButton::Extra1,
+            Mausknopf::Seite2 => PointerButton::Extra2,
+        }
+    }
+
+    /// Name für die Einstellungsdatei und die Anzeige.
+    pub fn name(self) -> &'static str {
+        match self {
+            Mausknopf::Mitte => "Maus mitte",
+            Mausknopf::Seite1 => "Maus 4",
+            Mausknopf::Seite2 => "Maus 5",
+        }
+    }
+
+    /// Aus dem gespeicherten Namen. „Maus 4"/„Maus 5" sind die alten Namen der
+    /// Seitentasten und bleiben gültig — sonst verlöre eine bestehende
+    /// Einstellungsdatei ihre Sprechtaste.
+    pub fn aus_name(name: &str) -> Option<Self> {
+        Some(match name {
+            "Maus mitte" | "Maus 3" => Mausknopf::Mitte,
+            "Maus 4" => Mausknopf::Seite1,
+            "Maus 5" => Mausknopf::Seite2,
+            _ => return None,
+        })
+    }
 }
 
 impl Sprechtaste {
     /// Aus dem gespeicherten Namen (wie die alte Oberfläche ihn schrieb).
     pub fn aus_name(name: &str) -> Option<Self> {
         use eframe::egui::Key;
+        if let Some(knopf) = Mausknopf::aus_name(name) {
+            return Some(Sprechtaste::Maus(knopf));
+        }
         Some(match name {
-            "Maus 4" => Sprechtaste::Maus4,
-            "Maus 5" => Sprechtaste::Maus5,
             "Leertaste" => Sprechtaste::Taste(Key::Space),
             "Tab" => Sprechtaste::Taste(Key::Tab),
             "Eingabe" => Sprechtaste::Taste(Key::Enter),
@@ -394,8 +488,7 @@ impl Sprechtaste {
     pub fn name(self) -> String {
         use eframe::egui::Key;
         match self {
-            Sprechtaste::Maus4 => "Maus 4".into(),
-            Sprechtaste::Maus5 => "Maus 5".into(),
+            Sprechtaste::Maus(knopf) => knopf.name().to_string(),
             Sprechtaste::Taste(Key::Space) => "Leertaste".into(),
             Sprechtaste::Taste(Key::Enter) => "Eingabe".into(),
             Sprechtaste::Taste(Key::Backspace) => "Rücktaste".into(),
@@ -408,7 +501,7 @@ impl Sprechtaste {
     pub fn schreibt(self) -> bool {
         use eframe::egui::Key;
         match self {
-            Sprechtaste::Maus4 | Sprechtaste::Maus5 => false,
+            Sprechtaste::Maus(_) => false,
             Sprechtaste::Taste(k) => !matches!(
                 k,
                 Key::F1
@@ -662,14 +755,42 @@ mod tests {
     }
 
     #[test]
+    fn kurzer_druck_zwischen_zwei_bildern_geht_nicht_verloren() {
+        let mut w = Sprechtastenwaechter::default();
+        // Gedrückt und wieder losgelassen, beides vor dem nächsten Bild.
+        assert!(w.pflegen(false, true), "der Druck zählt");
+        // Nächstes Bild: nichts mehr gedrückt, kein neues Ereignis.
+        assert!(!w.pflegen(false, false), "und danach ist es losgelassen");
+        // Gehalten: bleibt unten, auch ohne neues Ereignis.
+        assert!(w.pflegen(true, true));
+        assert!(w.pflegen(true, false));
+        assert!(!w.pflegen(false, false), "losgelassen");
+    }
+
+    #[test]
+    fn zuruecksetzen_meldet_offenes_mikrofon() {
+        let mut w = Sprechtastenwaechter::default();
+        assert!(!w.zuruecksetzen(), "nichts zu tun");
+        w.pflegen(true, true);
+        assert!(w.zuruecksetzen(), "war unten");
+        assert!(!w.ist_unten());
+    }
+
+    #[test]
     fn sprechtaste_namen() {
         use eframe::egui::Key;
-        for name in ["Maus 4", "Maus 5", "Leertaste", "F8", "A"] {
+        for name in ["Maus 4", "Maus 5", "Maus mitte", "Leertaste", "F8", "A"] {
             let t = Sprechtaste::aus_name(name).unwrap();
             assert_eq!(t.name(), name);
         }
         assert!(Sprechtaste::Taste(Key::A).schreibt());
         assert!(!Sprechtaste::Taste(Key::F8).schreibt());
-        assert!(!Sprechtaste::Maus4.schreibt());
+        assert!(!Sprechtaste::Maus(Mausknopf::Seite1).schreibt());
+        assert!(!Sprechtaste::Maus(Mausknopf::Mitte).schreibt());
+        // „Maus 3" war nie vergeben; es bedeutet dasselbe wie „mitte".
+        assert_eq!(
+            Sprechtaste::aus_name("Maus 3"),
+            Some(Sprechtaste::Maus(Mausknopf::Mitte))
+        );
     }
 }

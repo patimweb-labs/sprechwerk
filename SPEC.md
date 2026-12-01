@@ -122,6 +122,24 @@ Server kann nicht mehr nach Inhalt suchen; Protokollversion 2.
 (Vorgabe an). Monitore (`.monitor`-Quellen) sind **keine** Mikrofone und werden
 abgelehnt — sonst hört man die eigene Wiedergabe. Siehe `docs/AUDIO.md`.
 
+**[A] Selbsthören, Vorgabe an.** Das eigene Mikrofon wird auf die Wiedergabe
+gelegt („höre ich mich?"). Ohne das ist ein Sprechtest ein Pegelbalken und keine
+Aussage. *Begründung (Nutzer 2026-12-01):* „beim sprechtest sollte man sich auch
+auf dem ausgabegerät hören können". *Preis:* über Lautsprecher pfeift es
+schneller; deshalb ist der Schalter sichtbar und in einem Griff aus. **Der
+selbstgehörte Block ist nicht Teil der Echoreferenz** — stünde er darin, rechnete
+AEC3 die eigene Stimme aus dem Sendeweg heraus und die anderen hörten einen
+halben Sprecher.
+
+**[A] Sprechtaste: Tastatur, Mausradtaste oder Seitentaste.** Die Sprechtaste
+kennt die mittlere Taste und die beiden Seitentasten („Maus 4", „Maus 5"), links
+und rechts bewusst nicht — die gehören der Oberfläche. Gelesen werden **Zustand
+und Ereignis**: ein Druck, der zwischen zwei Bildern kommt und geht, steht nur im
+Ereignis; ohne das verliert man kurze Ansagen. *Grenze:* unter **Wayland** meldet
+die Fensterschicht Seitentasten als „sonstiger Knopf", und egui verwirft die —
+dort bleiben Tastatur und mittlere Taste. Unter X11, Windows und macOS kommen sie
+an. Für kurze Sprechwege ist die Tastatur ohnehin die verlässlichere Wahl.
+
 **[P] Sprache schmal:** Gruppenräume, Push-to-Talk, Stummschalten, einer
 spricht — alle hören. Kein Flüstern, keine 3D-Position, keine Aufnahme.
 Der Server mischt nichts, er verteilt.
@@ -156,6 +174,16 @@ einzige Weg ist, eine Identität zu übernehmen.
 
 **[P] Zugang wie TS3:** freie Adresse, optional ein Serverpasswort. Kein
 Einladungszwang, kein Warteraum.
+
+**[A] Nachtrag 2026-12-01: Das Passwort gehört zum Server, nicht zum Rechner.**
+Bis 3.1 war es ein einzelnes Feld für zuletzt benutzte Adresse: wer zwei Vereine
+hat, überschrieb beim Verbinden das Passwort des anderen und bekam beim nächsten
+Mal „Passwort falsch" — ohne zu ahnen, warum. Jetzt steht es in einer Liste an
+der Adresse, wie die angehefteten Fingerabdrücke, und wird genauso verglichen
+(ohne Leerzeichen am Rand, ohne Groß-/Kleinschreibung). Ein altes Einzelfeld in
+der Einstellungsdatei wird beim Laden übernommen und danach nicht mehr
+geschrieben. *Preis:* eine Liste statt eines Feldes, und die Oberfläche muss
+sagen, zu welchem Server das Feld gehört (es steht im Titel des Feldes).
 
 **[P] Sperren wie TS3:** Kennung **und** Adresse. Adressen werden gespeichert,
 also mit Aufbewahrungsfrist und im Export enthalten.
@@ -343,6 +371,7 @@ Beim Schreiben des Codes waren weitere Festlegungen nötig. Alle sind **[A]**.
 | Speichern | nach jeder Änderung vollständig (Write-Through) | einfach und ausfallsicher bei dieser Größe; bei Bedarf später gezielte Schreibvorgänge |
 | Sicherung im Betrieb | `VACUUM INTO` plus JSON-Export | eine kopierte SQLite-Datei im Betrieb ist manchmal heil, manchmal nicht |
 | Reihenfolge je Verbindung | Antwort auf einen Befehl kommt **vor** jedem Rundruf, den ein späterer Befehl eines anderen auslöst | der Client ersetzt mit Momentaufnahmen (`Betreten { anwesend }`) seinen Stand; sonst verschwinden Gleichzeitige (gefunden 2026-11-15). Preis: Befehl und Zustellen unter einer Sperre — gemessen ohne Unterschied (`docs/QUALITAET.md` §2d) |
+| Sperrdatei nach einem Versionswechsel | `scripts/versionen.py` vergleicht **jede** eigene Version in `Cargo.lock` mit dem Arbeitsbereich | release-please hebt die Version an, ein Crate von einem älteren Branch bleibt in der Sperrdatei stehen — und **jeder** Bau mit `--locked` scheitert: Clippy auf Windows und macOS, die Pakete, der Server für Linux. Der PR war trotzdem grün, weil nur die Paket-Läufe `--locked` benutzen (gefunden 2026-11-24). Die Prüfung ist billiger als ein Release |
 | Hybride Raumschlüssel-Umlage (vorbereitet) | Ableitung über ML-KEM **und** X25519 samt beider X25519-Werte (wie X-Wing), Nullpunkte abgelehnt | ein bricht-nur-eins-Kombinierer ist nur so stark wie seine Bindung; ADR 0010 |
 
 ## 11. Nächste Schritte

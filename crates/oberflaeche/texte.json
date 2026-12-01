@@ -1571,6 +1571,18 @@
     "es": "Contraseña del servidor",
     "fr": "Mot de passe du serveur"
   },
+  "server.password_edit": {
+    "de": "Passwort …",
+    "en": "Password …",
+    "es": "Contraseña …",
+    "fr": "Mot de passe …"
+  },
+  "server.password_hint": {
+    "de": "Gilt nur für {}. Wird nur auf diesem Rechner gemerkt.",
+    "en": "Applies only to {}. Stored on this device only.",
+    "es": "Solo vale para {}. Solo se guarda en este equipo.",
+    "fr": "Ne vaut que pour {}. Enregistré uniquement sur cet ordinateur."
+  },
   "chat.react": {
     "de": "Reagieren",
     "en": "React",
@@ -1852,6 +1864,18 @@
     "en": "Running with the connection. Just talk.",
     "es": "Activo con la conexión: habla.",
     "fr": "Actif avec la connexion. Parle simplement."
+  },
+  "set.monitor": {
+    "de": "Mich selbst hören",
+    "en": "Hear myself",
+    "es": "Oírme a mí mismo",
+    "fr": "M'entendre"
+  },
+  "set.monitor.hint": {
+    "de": "Dein Mikrofon wird auf den Ausgang gelegt — im Sprechtest und im Gespräch. Mit Kopfhörern; über Lautsprecher pfeift es.",
+    "en": "Your microphone is mixed into the output — in the mic test and in calls. Use headphones; speakers will feedback.",
+    "es": "Tu micrófono va a la salida: en la prueba y en la llamada. Con auriculares; con altavoces acopla.",
+    "fr": "Ton micro est renvoyé sur la sortie — pendant le test et en appel. Au casque ; avec des haut-parleurs, ça siffle."
   },
   "set.level.hint": {
     "de": "Sprich in normaler Lautstärke: der Balken soll deutlich über die Marke gehen, Stille darunter bleiben. Die Marke (Sprechschwelle) ziehst du mit der Maus oder den Pfeiltasten.",

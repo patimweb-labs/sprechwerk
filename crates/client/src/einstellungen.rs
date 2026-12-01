@@ -28,6 +28,23 @@ pub struct Favorit {
     pub zuletzt: i64,
 }
 
+/// Ein gemerktes **Serverpasswort**: eines je Server, nicht eines für alle.
+///
+/// Bis 3.1 war das Passwort ein einzelnes Feld für die zuletzt benutzte
+/// Adresse. Wer zwei Vereine hat, überschrieb damit beim Verbinden das
+/// Passwort des anderen — und wunderte sich beim nächsten Mal über „Passwort
+/// falsch". Deshalb steht es hier an der Adresse, wie die angehefteten
+/// Fingerabdrücke (`Vertrauen`) und aus demselben Grund: es gehört zu *diesem*
+/// Gegenüber, nicht zum Rechner.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct Serverpasswort {
+    /// Adresse, wie sie eingetippt wurde (`sprechwerk.verein.example:7443`).
+    pub server: String,
+    /// Das Passwort. Leer = keins; solche Einträge werden nicht geschrieben.
+    pub passwort: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Einstellungen {
@@ -39,8 +56,15 @@ pub struct Einstellungen {
     pub thema: String,
     /// Sprache der Oberfläche (`de`).
     pub sprache: String,
-    /// Serverpasswort merken (nur wenn der Nutzer es will).
-    pub passwort: String,
+    /// Serverpasswörter, eines je Adresse (nur wenn der Nutzer sie merken will).
+    pub passwoerter: Vec<Serverpasswort>,
+    /// **Altes Feld** aus Fassungen bis 3.1: ein Passwort für alle Server.
+    ///
+    /// Wird beim Laden in `passwoerter` übernommen und nie wieder geschrieben.
+    /// Es muss hier stehen, weil `deny_unknown_fields` sonst die **ganze**
+    /// Einstellungsdatei verwürfe — samt Favoriten.
+    #[serde(rename = "passwort", default, skip_serializing)]
+    pub altes_passwort: String,
     /// Aufnahmegerät (Name des Geräts; leer = Vorgabe des Systems).
     pub mikrofon: String,
     /// Wiedergabegerät (leer = Vorgabe des Systems).
@@ -68,6 +92,13 @@ pub struct Einstellungen {
     pub rauschunterdrueckung: bool,
     /// Noisegate: unterhalb der Sprechschwelle wird **nichts** gesendet.
     pub noisegate: bool,
+    /// Selbsthören: das eigene Mikrofon auf die Wiedergabe legen.
+    ///
+    /// Für den Sprechtest unverzichtbar („komme ich an?“) und mit Kopfhörern
+    /// auch im Gespräch üblich. Über Lautsprecher pfeift es dagegen schnell —
+    /// die Echounterdrückung nimmt diesen Weg bewusst **nicht** als Referenz,
+    /// sonst würde sie die eigene Stimme aus dem Sendeweg herausrechnen.
+    pub selbsthoeren: bool,
     /// Echounterdrückung: die eigene Wiedergabe aus der Aufnahme rechnen.
     /// Nötig, wenn über Lautsprecher gesprochen wird (sonst pfeift es).
     pub echounterdrueckung: bool,
@@ -157,6 +188,79 @@ impl Einstellungen {
         }
     }
 
+    /// Das gemerkte Passwort dieses Servers, falls eins da ist.
+    ///
+    /// Leere Einträge zählen nicht: „Passwort" heißt, dass es eines gibt.
+    pub fn passwort_fuer(&self, server: &str) -> Option<&str> {
+        let gesucht = adresse(server);
+        self.passwoerter
+            .iter()
+            .find(|p| adresse(&p.server) == gesucht)
+            .map(|p| p.passwort.as_str())
+            .filter(|p| !p.is_empty())
+    }
+
+    /// Das Passwort dieses Servers zum Bearbeiten.
+    ///
+    /// Legt den Eintrag an, wenn es noch keinen gibt — die Oberfläche schreibt
+    /// in das Feld, also muss es etwas geben, hineinzuschreiben. Einträge ohne
+    /// Passwort fallen beim Speichern wieder weg (`aufraeumen`).
+    pub fn passwort_fuer_mut(&mut self, server: &str) -> &mut String {
+        let gesucht = adresse(server);
+        if let Some(stelle) = self
+            .passwoerter
+            .iter()
+            .position(|p| adresse(&p.server) == gesucht)
+        {
+            return &mut self.passwoerter[stelle].passwort;
+        }
+        self.passwoerter.push(Serverpasswort {
+            server: server.trim().to_string(),
+            passwort: String::new(),
+        });
+        let letzte = self.passwoerter.len() - 1;
+        &mut self.passwoerter[letzte].passwort
+    }
+
+    /// Merkt sich das Passwort dieses Servers. Leer heißt: vergessen.
+    pub fn merke_passwort(&mut self, server: &str, passwort: &str) {
+        if passwort.is_empty() {
+            self.vergiss_passwort(server);
+            return;
+        }
+        *self.passwort_fuer_mut(server) = passwort.to_string();
+    }
+
+    /// Vergisst das Passwort dieses Servers (die anderen bleiben).
+    pub fn vergiss_passwort(&mut self, server: &str) -> bool {
+        let gesucht = adresse(server);
+        let vorher = self.passwoerter.len();
+        self.passwoerter.retain(|p| adresse(&p.server) != gesucht);
+        self.passwoerter.len() != vorher
+    }
+
+    /// Wirft Einträge ohne Passwort weg. Vor dem Schreiben, damit ein
+    /// betretenes und wieder geleertes Feld keine Leiche hinterlässt.
+    pub fn aufraeumen(&mut self) {
+        self.passwoerter.retain(|p| !p.passwort.is_empty());
+    }
+
+    /// Nimmt das alte Einzelfeld (`passwort`) in die Liste auf.
+    ///
+    /// Nur einmal, beim Laden: danach ist das Feld leer und wird nicht mehr
+    /// geschrieben. Ein bereits vorhandener Eintrag für dieselbe Adresse
+    /// gewinnt — er ist die neuere Angabe.
+    fn uebernehme_altes_passwort(&mut self) {
+        let alt = std::mem::take(&mut self.altes_passwort);
+        if alt.is_empty() {
+            return;
+        }
+        let server = self.server.trim().to_string();
+        if self.passwort_fuer(&server).is_none() {
+            self.merke_passwort(&server, &alt);
+        }
+    }
+
     /// Vergisst den angehefteten Wert — der nächste Kontakt heftet neu an.
     ///
     /// Der **einzige** Weg, eine Abweichung zu übergehen, und er ist bewusst
@@ -183,7 +287,8 @@ impl Default for Einstellungen {
             name: String::new(),
             thema: "dark".to_string(),
             sprache: "de".to_string(),
-            passwort: String::new(),
+            passwoerter: Vec::new(),
+            altes_passwort: String::new(),
             mikrofon: String::new(),
             lautsprecher: String::new(),
             push_to_talk: false,
@@ -194,6 +299,7 @@ impl Default for Einstellungen {
             chat_eingeklappt: false,
             rauschunterdrueckung: true,
             noisegate: true,
+            selbsthoeren: true,
             echounterdrueckung: true,
             link_vorschau: true,
             spielnetz: false,
@@ -205,10 +311,12 @@ impl Default for Einstellungen {
 impl Einstellungen {
     /// Lädt aus der Datei; fehlt sie, gelten die Vorgaben.
     pub fn laden(pfad: &Path) -> Self {
-        std::fs::read_to_string(pfad)
+        let mut e: Self = std::fs::read_to_string(pfad)
             .ok()
             .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        e.uebernehme_altes_passwort();
+        e
     }
 
     /// Schreibt die Datei (Verzeichnis wird angelegt).
@@ -217,7 +325,11 @@ impl Einstellungen {
     /// Mit `std::fs::write` lag es unter Linux für jeden Benutzer des Rechners
     /// lesbar (0644).
     pub fn speichern(&self, pfad: &Path) -> Result<(), String> {
-        let text = serde_json::to_string_pretty(self).map_err(|e| format!("JSON: {e}"))?;
+        // Ohne `&mut` ist die Kopie der bequemste Weg, vor dem Schreiben
+        // aufzuräumen — und sie hält die Datei frei von leeren Einträgen.
+        let mut sauber = self.clone();
+        sauber.aufraeumen();
+        let text = serde_json::to_string_pretty(&sauber).map_err(|e| format!("JSON: {e}"))?;
         sprechwerk_adapters::geheim_schreiben(pfad, text.as_bytes())
             .map_err(|e| format!("Schreiben: {e}"))
     }
@@ -284,6 +396,91 @@ mod tests {
         let _ = std::fs::remove_dir_all(&verzeichnis);
     }
 
+    #[test]
+    fn jedes_passwort_gehoert_zu_seinem_server() {
+        // Der Grund für diese Liste: wer zwei Vereine hat, überschrieb mit dem
+        // einen Feld bisher das Passwort des anderen.
+        let mut e = Einstellungen::default();
+        e.merke_passwort("verein-a.example:7443", "geheim-a");
+        e.merke_passwort("verein-b.example:7443", "geheim-b");
+        assert_eq!(e.passwort_fuer("verein-a.example:7443"), Some("geheim-a"));
+        assert_eq!(e.passwort_fuer("verein-b.example:7443"), Some("geheim-b"));
+        assert_eq!(e.passwort_fuer("verein-c.example:7443"), None);
+        // Adressen werden verglichen wie beim Vertrauen: ohne Rand und
+        // Groß-/Kleinschreibung.
+        assert_eq!(
+            e.passwort_fuer("  VEREIN-A.example:7443 "),
+            Some("geheim-a")
+        );
+        // Vergessen trifft nur den einen.
+        assert!(e.vergiss_passwort("verein-a.example:7443"));
+        assert_eq!(e.passwort_fuer("verein-a.example:7443"), None);
+        assert_eq!(e.passwort_fuer("verein-b.example:7443"), Some("geheim-b"));
+    }
+
+    #[test]
+    fn altes_passwort_wandert_zu_seinem_server() {
+        // Datei aus 3.1: ein Feld `passwort` für alle. Es darf nicht verloren
+        // gehen — und danach nicht mehr als Einzelfeld auftauchen.
+        let verzeichnis =
+            std::env::temp_dir().join(format!("sprechwerk-passwort-alt-{}", std::process::id()));
+        let pfad = verzeichnis.join("einstellungen.json");
+        std::fs::create_dir_all(&verzeichnis).unwrap();
+        std::fs::write(
+            &pfad,
+            r#"{"server":"192.0.2.10:7443","name":"Ada","passwort":"vereinsgeheim"}"#,
+        )
+        .unwrap();
+        let geladen = Einstellungen::laden(&pfad);
+        assert_eq!(
+            geladen.passwort_fuer("192.0.2.10:7443"),
+            Some("vereinsgeheim")
+        );
+        assert!(
+            geladen.altes_passwort.is_empty(),
+            "das Altfeld wird beim Laden geleert"
+        );
+        geladen.speichern(&pfad).unwrap();
+        let datei = std::fs::read_to_string(&pfad).unwrap();
+        // Das **Einzelfeld** darf nicht mehr auftauchen (die Liste hat ein
+        // gleichnamiges Feld in ihrem Eintrag — deshalb wird geparst).
+        let roh: serde_json::Value = serde_json::from_str(&datei).unwrap();
+        assert!(
+            roh.get("passwort").is_none(),
+            "kein Einzelfeld mehr in der Datei: {datei}"
+        );
+        assert_eq!(
+            roh["passwoerter"][0]["passwort"], "vereinsgeheim",
+            "das Passwort steht in der Liste: {datei}"
+        );
+        let _ = std::fs::remove_dir_all(&verzeichnis);
+    }
+
+    #[test]
+    fn leeres_passwort_wird_nicht_geschrieben() {
+        let verzeichnis =
+            std::env::temp_dir().join(format!("sprechwerk-passwort-leer-{}", std::process::id()));
+        let pfad = verzeichnis.join("einstellungen.json");
+        let mut e = Einstellungen::default();
+        // So schreibt die Oberfläche: erst das Feld anlegen, dann tippen —
+        // und hier eben nicht tippen.
+        e.passwort_fuer_mut("192.0.2.10:7443");
+        assert_eq!(e.passwort_fuer("192.0.2.10:7443"), None);
+        e.speichern(&pfad).unwrap();
+        let geladen = Einstellungen::laden(&pfad);
+        assert!(geladen.passwoerter.is_empty(), "keine Leiche in der Datei");
+        let _ = std::fs::remove_dir_all(&verzeichnis);
+    }
+
+    #[test]
+    fn leeres_passwort_vergisst_den_eintrag() {
+        let mut e = Einstellungen::default();
+        e.merke_passwort("192.0.2.10:7443", "geheim");
+        e.merke_passwort("192.0.2.10:7443", "");
+        assert_eq!(e.passwort_fuer("192.0.2.10:7443"), None, "leer vergisst");
+        assert!(e.passwoerter.is_empty());
+    }
+
     #[cfg(unix)]
     #[test]
     fn einstellungen_mit_passwort_sind_nicht_fuer_alle_lesbar() {
@@ -291,10 +488,8 @@ mod tests {
         let verzeichnis =
             std::env::temp_dir().join(format!("sprechwerk-desktop-rechte-{}", std::process::id()));
         let pfad = verzeichnis.join("einstellungen.json");
-        let e = Einstellungen {
-            passwort: "vereinsgeheim".into(),
-            ..Default::default()
-        };
+        let mut e = Einstellungen::default();
+        e.merke_passwort("127.0.0.1:7443", "vereinsgeheim");
         e.speichern(&pfad).unwrap();
         let rechte = std::fs::metadata(&pfad).unwrap().permissions().mode() & 0o777;
         assert_eq!(rechte, 0o600, "einstellungen.json hat {rechte:o}");

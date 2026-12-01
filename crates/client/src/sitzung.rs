@@ -36,8 +36,14 @@ pub enum Aktion {
     },
     /// Den angehefteten Fingerabdruck eines Servers vergessen.
     ZertifikatVergessen { server: String },
-    /// Sprechpfad mit den gespeicherten Einstellungen starten.
-    AudioStarten,
+    /// Sprechpfad starten — mit **diesen** Einstellungen.
+    ///
+    /// Nicht mit denen von der Platte: der Sprechtest soll das nehmen, was auf
+    /// dem Bildschirm steht (Gerät, Selbsthören), auch wenn noch nicht
+    /// gespeichert wurde. Gewöhnliche Aktionen laufen in eigenen Aufgaben und
+    /// damit in beliebiger Reihenfolge; „erst speichern, dann starten“ wäre
+    /// also ein Wettlauf.
+    AudioStarten(Box<Einstellungen>),
     /// Sprechpfad beenden.
     AudioStoppen,
     /// Push-to-Talk: Taste gedrückt (`true`) oder losgelassen.
@@ -79,7 +85,7 @@ impl Aktion {
             Aktion::Befehl(_) => "befehl",
             Aktion::Verbinden { .. } => "verbinden",
             Aktion::ZertifikatVergessen { .. } => "zertifikat_vergessen",
-            Aktion::AudioStarten => "audio_starten",
+            Aktion::AudioStarten(_) => "audio_starten",
             Aktion::AudioStoppen => "audio_stoppen",
             Aktion::Sprechtaste(_) => "sprechtaste",
             Aktion::MikrofonStumm(_) => "mikrofon_stumm",
@@ -350,8 +356,8 @@ async fn ausfuehren(
             e.vergiss_vertrauen(&server);
             e.speichern(pfad).map(|_| Ergebnis::Erledigt)
         }
-        Aktion::AudioStarten => {
-            audio_starten_mit(sprech, &Einstellungen::laden(pfad)).map(|_| Ergebnis::Erledigt)
+        Aktion::AudioStarten(einstellungen) => {
+            audio_starten_mit(sprech, &einstellungen).map(|_| Ergebnis::Erledigt)
         }
         Aktion::AudioStoppen => {
             sprech.stoppen();
@@ -583,6 +589,7 @@ pub fn sende_einstellungen(e: &Einstellungen) -> Sendeeinstellungen {
         vorlauf_ms: e.vorlauf_ms as u32,
         paritaet: true,
         echounterdrueckung: e.echounterdrueckung,
+        selbsthoeren: e.selbsthoeren,
     }
 }
 
