@@ -4847,7 +4847,7 @@ dependencies = [
 
 [[package]]
 name = "sprechwerk-adapters"
-version = "3.2.0"
+version = "3.2.1"
 dependencies = [
  "aec3",
  "anyhow",
@@ -4874,7 +4874,7 @@ dependencies = [
 
 [[package]]
 name = "sprechwerk-audio"
-version = "3.2.0"
+version = "3.2.1"
 dependencies = [
  "anyhow",
  "bytes",
@@ -4888,7 +4888,7 @@ dependencies = [
 
 [[package]]
 name = "sprechwerk-cli"
-version = "3.2.0"
+version = "3.2.1"
 dependencies = [
  "anyhow",
  "ed25519-dalek",
@@ -4905,7 +4905,7 @@ dependencies = [
 
 [[package]]
 name = "sprechwerk-client"
-version = "3.2.0"
+version = "3.2.1"
 dependencies = [
  "anyhow",
  "bytes",
@@ -4929,7 +4929,7 @@ dependencies = [
 
 [[package]]
 name = "sprechwerk-domain"
-version = "3.2.0"
+version = "3.2.1"
 dependencies = [
  "hex",
  "serde",
@@ -4939,7 +4939,7 @@ dependencies = [
 
 [[package]]
 name = "sprechwerk-fenster"
-version = "3.2.0"
+version = "3.2.1"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -4958,7 +4958,7 @@ dependencies = [
 
 [[package]]
 name = "sprechwerk-ipc"
-version = "3.2.0"
+version = "3.2.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -4968,7 +4968,7 @@ dependencies = [
 
 [[package]]
 name = "sprechwerk-linkvorschau"
-version = "3.2.0"
+version = "3.2.1"
 dependencies = [
  "base64 0.22.1",
  "image",
@@ -4981,7 +4981,7 @@ dependencies = [
 
 [[package]]
 name = "sprechwerk-oberflaeche"
-version = "3.2.0"
+version = "3.2.1"
 dependencies = [
  "egui",
  "egui_extras",
@@ -4991,7 +4991,7 @@ dependencies = [
 
 [[package]]
 name = "sprechwerk-protocol"
-version = "3.2.0"
+version = "3.2.1"
 dependencies = [
  "hex",
  "serde",
@@ -5003,7 +5003,7 @@ dependencies = [
 
 [[package]]
 name = "sprechwerk-server"
-version = "3.2.0"
+version = "3.2.1"
 dependencies = [
  "anyhow",
  "bytes",
@@ -5030,7 +5030,7 @@ dependencies = [
 
 [[package]]
 name = "sprechwerk-server-fenster"
-version = "3.2.0"
+version = "3.2.1"
 dependencies = [
  "chrono",
  "dirs",
@@ -5045,7 +5045,7 @@ dependencies = [
 
 [[package]]
 name = "sprechwerk-spielnetz"
-version = "3.2.0"
+version = "3.2.1"
 dependencies = [
  "anyhow",
  "bytes",
@@ -5068,7 +5068,7 @@ dependencies = [
 
 [[package]]
 name = "sprechwerk-store"
-version = "3.2.0"
+version = "3.2.1"
 dependencies = [
  "rusqlite",
  "serde",
