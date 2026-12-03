@@ -130,13 +130,20 @@ pub enum Meldung {
 }
 
 /// Stand des Sprechpfads (für die Anzeige im Takt).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
+///
+/// Kein `Copy` mehr: mit `stoerung` steckt ein Text darin. Wer den Stand
+/// zweimal braucht, klont ihn — das kommt im Fenster zweimal je Bild vor.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
 pub struct AudioStand {
     pub laeuft: bool,
     /// Mikrofonpegel 0–100.
     pub pegel: u8,
     pub stumm: bool,
     pub taub: bool,
+    /// Warum der Pfad aufgehört hat (Aufnahme oder Wiedergabe); `None` = läuft.
+    pub stoerung: Option<String>,
+    /// Wie viele 20-ms-Blöcke in Folge völlig still waren (50 = 1 s).
+    pub stille_bloecke: u32,
 }
 
 type Melder = Arc<dyn Fn(Meldung) + Send + Sync>;
@@ -156,6 +163,9 @@ pub struct Client {
     /// Die Einstellung Spielnetz, ohne bei jeder Zustandsmeldung die Datei zu
     /// lesen. Geschrieben wird sie nur in `EinstellungenSpeichern`.
     spielnetz_an: Arc<AtomicBool>,
+    /// Die Schlüsselverwaltung — hier nur, um ihre Notiz anzeigen zu können
+    /// („Schlüsselpaket abgelehnt: …", „warte auf den Schlüssel").
+    verwaltung: Arc<Schluesselverwaltung>,
 }
 
 /// Nur **eine** Pegelmessung gleichzeitig: zwei Aufnahmen am selben Gerät
@@ -231,6 +241,7 @@ impl Client {
         let betrieb = spielnetz.clone();
         let an = spielnetz_an.clone();
         let letzter_anwendung = letzter.clone();
+        let verwaltung = verschluesselung.clone();
         let anwendung = Anwendung::starten(
             verzeichnis.join("schluessel"),
             sprech.clone(),
@@ -249,6 +260,7 @@ impl Client {
             laufzeit,
             anwendung: Arc::new(anwendung),
             sprech,
+            verwaltung,
             ablage,
             einstellungen,
             geoeffnet,
@@ -265,6 +277,11 @@ impl Client {
         zustand
     }
 
+    /// Was in der Verschlüsselung gerade klemmt (`None` = nichts).
+    pub fn notiz(&self) -> Option<String> {
+        self.verwaltung.notiz()
+    }
+
     /// Die gespeicherten Einstellungen.
     pub fn einstellungen(&self) -> Einstellungen {
         Einstellungen::laden(&self.einstellungen)
@@ -277,6 +294,8 @@ impl Client {
             pegel: self.sprech.pegel(),
             stumm: self.sprech.ist_stumm(),
             taub: self.sprech.ist_taub(),
+            stoerung: self.sprech.stoerung(),
+            stille_bloecke: self.sprech.stille_bloecke(),
         }
     }
 

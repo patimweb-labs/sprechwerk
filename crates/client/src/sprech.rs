@@ -152,6 +152,26 @@ impl Sprechbetrieb {
         self.steuerung.push_to_talk_setzen(an);
     }
 
+    /// Warum der Pfad einen Zweig nicht mehr bedient (Aufnahme/Wiedergabe).
+    ///
+    /// Ohne diese Meldung stürbe der Ton lautlos: das Fenster zeigt weiter
+    /// „läuft" und einen Pegel von 0, und niemand weiß, warum.
+    pub fn stoerung(&self) -> Option<String> {
+        self.pfad
+            .lock()
+            .ok()
+            .and_then(|p| p.as_ref().and_then(|pfad| pfad.stoerung()))
+    }
+
+    /// Wie viele 20-ms-Blöcke in Folge völlig still waren (50 = eine Sekunde).
+    pub fn stille_bloecke(&self) -> u32 {
+        self.pfad
+            .lock()
+            .ok()
+            .and_then(|p| p.as_ref().map(|pfad| pfad.stille_bloecke()))
+            .unwrap_or(0)
+    }
+
     /// Mikrofonpegel 0–100 (frisch vom Pfad).
     pub fn pegel(&self) -> u8 {
         if let Ok(p) = self.pfad.lock() {

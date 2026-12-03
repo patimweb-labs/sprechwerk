@@ -63,7 +63,7 @@ pub fn kopf(ui: &mut egui::Ui, o: &mut Oberflaeche, aktionen: &mut Vec<Aktion>) 
         )
         .show(ui, |ui| {
             let verbunden = o.verbunden();
-            let audio = o.audio;
+            let audio = o.audio.clone();
             let ansicht = o.ansicht;
             let darf_protokoll = o.zustand.darf_protokoll_lesen();
             let darf_sperren = logik::darf_sperren(&o.zustand);

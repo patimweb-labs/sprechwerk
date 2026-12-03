@@ -5,7 +5,7 @@
 //! Oberfläche betrifft (welche Ansicht, welcher Dialog, was im Eingabefeld
 //! steht). Alles als Summentypen (AGENTS.md §2.2); die Ansichten lesen nur.
 
-use crate::texte::{t, Sprache};
+use crate::texte::{t, tf, Sprache};
 use crate::thema::Thema;
 use sprechwerk_client::audio::Geraeteliste;
 use sprechwerk_client::einstellungen::{Einstellungen, Favorit};
@@ -105,6 +105,11 @@ pub struct Oberflaeche {
     /// Läuft der Sprechtest (Aufnahme ohne Verbindung, nur für den Pegel)?
     pub sprechtest: bool,
     pub audio: AudioStand,
+    /// Was am Ton schon gemeldet wurde — damit ein anhaltender Fehler nicht in
+    /// jedem Bild denselben Hinweis neu setzt.
+    audio_gemeldet: AudioGemeldet,
+    /// Die zuletzt gezeigte Notiz der Verschlüsselung.
+    notiz_zuletzt: Option<String>,
     /// Wartet die Einstellungsseite auf die neue Sprechtaste?
     pub taste_aufnehmen: bool,
     /// Adresse, deren Passwortfeld in der Serverliste offen ist.
@@ -115,6 +120,15 @@ pub struct Oberflaeche {
     /// Ist die Sprechtaste gerade gedrückt?
     pub spricht: bool,
     pub hinweis: Option<Hinweis>,
+}
+
+/// Was vom Ton schon gesagt wurde (siehe [`Oberflaeche::audio_melden`]).
+#[derive(Debug, Clone, Default)]
+struct AudioGemeldet {
+    /// Die zuletzt gemeldete Störung.
+    stoerung: Option<String>,
+    /// Wurde die Stille dieses Laufs schon gemeldet?
+    stille: bool,
 }
 
 impl Oberflaeche {
@@ -200,6 +214,58 @@ impl Oberflaeche {
                 },
             },
         }
+    }
+
+    /// Übernimmt den Stand des Sprechpfads und macht Störungen sichtbar.
+    ///
+    /// Ein toter Aufnahme- oder Wiedergabezweig sieht im Fenster sonst aus wie
+    /// „läuft, nur still": Pegel 0, keine Meldung. Und ein Mikrofon, dem macOS
+    /// den Zugriff verweigert, liefert exakt Nullen — ohne Warnung wäre das von
+    /// „niemand spricht" nicht zu unterscheiden.
+    pub fn audio_melden(&mut self, stand: &AudioStand) {
+        self.audio = stand.clone();
+        let sprache = self.sprache();
+
+        // Gestört: einmal melden, und wieder bereit sein, wenn es behoben ist.
+        match (&stand.stoerung, &self.audio_gemeldet.stoerung) {
+            (Some(neu), vorhanden) if vorhanden.as_deref() != Some(neu.as_str()) => {
+                self.audio_gemeldet.stoerung = Some(neu.clone());
+                self.hinweis = Some(Hinweis::Fehler(tf(sprache, "audio.gestoert", &[neu])));
+            }
+            (None, Some(_)) => self.audio_gemeldet.stoerung = None,
+            _ => {}
+        }
+
+        // Stille: erst nach zwei Sekunden, und nur einmal je Lauf.
+        const STILLE_BLOECKE: u32 = 100;
+        let still = stand.laeuft && stand.stille_bloecke >= STILLE_BLOECKE;
+        if still && !self.audio_gemeldet.stille {
+            self.audio_gemeldet.stille = true;
+            if self.audio_gemeldet.stoerung.is_none() {
+                // Ein Hinweis, kein Fehler: es kann auch einfach still sein.
+                self.hinweis = Some(Hinweis::Info(t(sprache, "audio.stille")));
+            }
+        } else if !stand.laeuft {
+            // Neuer Lauf, neue Gelegenheit.
+            self.audio_gemeldet.stille = false;
+        }
+    }
+
+    /// Zeigt eine neue Notiz der Verschlüsselung — einmal, nicht in jedem Bild.
+    ///
+    /// Beispiel: „Schlüsselpaket abgelehnt: …". Ohne das wartet man auf einen
+    /// Schlüssel, der nie kommt, und sucht den Fehler beim Server.
+    pub fn notiz_melden(&mut self, notiz: &str) {
+        if self.notiz_zuletzt.as_deref() == Some(notiz) {
+            return;
+        }
+        self.notiz_zuletzt = Some(notiz.to_string());
+        let sprache = self.sprache();
+        self.hinweis = Some(Hinweis::Fehler(tf(
+            sprache,
+            "room.key_note",
+            &[&notiz as &dyn std::fmt::Display],
+        )));
     }
 
     /// Sprechtest an oder aus. Mit Verbindung läuft die Aufnahme ohnehin —
@@ -402,6 +468,74 @@ mod tests {
         assert_eq!(o.oeffnen(Ansicht::Einstellungen), None, "Geräte nur einmal");
         assert_eq!(o.oeffnen(Ansicht::Server), None);
         assert_eq!(o.ansicht, Ansicht::Server);
+    }
+
+    #[test]
+    fn tote_aufnahme_wird_gemeldet_und_nicht_jedes_bild_neu() {
+        // Ein aufgehörender Zweig sah im Fenster aus wie „läuft, nur still".
+        let mut o = Oberflaeche::default();
+        let stand = |stoerung: Option<&str>| AudioStand {
+            laeuft: true,
+            pegel: 0,
+            stoerung: stoerung.map(str::to_string),
+            ..Default::default()
+        };
+        o.audio_melden(&stand(None));
+        assert!(o.hinweis.is_none(), "nichts gestört, nichts zu sagen");
+        o.audio_melden(&stand(Some("Aufnahme (Mikrofon): Zugriff verweigert")));
+        assert!(matches!(o.hinweis, Some(Hinweis::Fehler(_))));
+        // Derselbe Grund noch einmal: kein zweiter Hinweis (der Nutzer hat
+        // ihn schon gelesen).
+        o.hinweis = None;
+        o.audio_melden(&stand(Some("Aufnahme (Mikrofon): Zugriff verweigert")));
+        assert!(o.hinweis.is_none());
+        // Ein anderer Grund zählt wieder.
+        o.audio_melden(&stand(Some("Wiedergabe: Gerät weg")));
+        assert!(matches!(o.hinweis, Some(Hinweis::Fehler(_))));
+        // Behoben: der nächste Fehler wird wieder gemeldet.
+        o.audio_melden(&stand(None));
+        o.audio_melden(&stand(Some("Wiedergabe: Gerät weg")));
+        assert!(matches!(o.hinweis, Some(Hinweis::Fehler(_))));
+    }
+
+    #[test]
+    fn stille_wird_nach_zwei_sekunden_einmal_gemeldet() {
+        let mut o = Oberflaeche::default();
+        let stand = |bloecke: u32, laeuft: bool| AudioStand {
+            laeuft,
+            pegel: 0,
+            stille_bloecke: bloecke,
+            ..Default::default()
+        };
+        // Eine Sekunde still: noch nichts sagen (Atempause).
+        o.audio_melden(&stand(50, true));
+        assert!(o.hinweis.is_none());
+        o.audio_melden(&stand(120, true));
+        assert!(
+            matches!(&o.hinweis, Some(Hinweis::Info(x)) if x.contains("Stille")),
+            "nach zwei Sekunden kommt die Warnung: {:?}",
+            o.hinweis
+        );
+        // Nicht in jedem Bild wiederholen.
+        o.hinweis = None;
+        o.audio_melden(&stand(140, true));
+        assert!(o.hinweis.is_none());
+        // Ein neuer Lauf darf wieder warnen.
+        o.audio_melden(&stand(0, false));
+        o.audio_melden(&stand(120, true));
+        assert!(o.hinweis.is_some());
+    }
+
+    #[test]
+    fn notiz_der_verschluesselung_erscheint_einmal() {
+        let mut o = Oberflaeche::default();
+        o.notiz_melden("Schlüsselpaket abgelehnt: nicht der Wart");
+        assert!(matches!(&o.hinweis, Some(Hinweis::Fehler(x)) if x.contains("nicht der Wart")));
+        o.hinweis = None;
+        o.notiz_melden("Schlüsselpaket abgelehnt: nicht der Wart");
+        assert!(o.hinweis.is_none(), "dieselbe Notiz nicht zweimal");
+        o.notiz_melden("Unterschrift stimmt nicht");
+        assert!(o.hinweis.is_some());
     }
 
     #[test]

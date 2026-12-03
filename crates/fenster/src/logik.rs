@@ -656,7 +656,7 @@ mod tests {
             laeuft: true,
             pegel,
             stumm,
-            taub: false,
+            ..Default::default()
         };
         assert!(ich_spreche(&a(40, false), 30, false, false));
         assert!(

@@ -41,9 +41,11 @@ impl Kern for Falsch {
         AudioStand {
             laeuft: true,
             pegel: 42,
-            stumm: false,
-            taub: false,
+            ..Default::default()
         }
+    }
+    fn notiz(&self) -> Option<String> {
+        None
     }
 }
 

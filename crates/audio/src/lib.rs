@@ -34,7 +34,7 @@ pub use empfang::Empfänger;
 pub use senden::{Sendeeinstellungen, Sender};
 
 use anyhow::{anyhow, Context, Result};
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::mpsc::{Receiver, Sender as Kanal};
 use std::sync::Mutex;
 use std::sync::{mpsc, Arc};
@@ -128,6 +128,32 @@ fn selbsthoeren_mischen(block: &mut [i16], eigen: Option<&[f32]>, taub: bool) ->
     }
 }
 
+/// Wo der Pfad sein Ende meldet, damit es nicht unbemerkt bleibt.
+type Stoerung = Arc<Mutex<Option<String>>>;
+
+/// Merkt den Grund, warum ein Zweig aufgehört hat. Der **erste** zählt: alles
+/// danach ist Folge, nicht Ursache.
+fn setze_stoerung(ziel: &Stoerung, text: String) {
+    if let Ok(mut s) = ziel.lock() {
+        if s.is_none() {
+            *s = Some(text);
+        }
+    }
+}
+
+/// Zählt Blöcke, die in Folge **völlig** still sind.
+///
+/// Ein Mikrofon liefert exakt Nullen, wenn der Zugriff verweigert wurde (macOS
+/// gibt dann Stille statt eines Fehlers) oder der Eingangspegel auf null steht.
+/// Ohne diesen Zähler sähe das aus wie „läuft, aber niemand spricht".
+fn stille_zaehlen(bisher: u32, block: &[f32]) -> u32 {
+    if block.iter().all(|w| *w == 0.0) {
+        bisher.saturating_add(1)
+    } else {
+        0
+    }
+}
+
 /// Ein laufender Sprachpfad mit Gerät.
 pub struct Pfad {
     steuerung: Arc<Steuerung>,
@@ -139,6 +165,10 @@ pub struct Pfad {
     pegel: Arc<AtomicU8>,
     /// Läuft der Pfad noch?
     laeuft: Arc<AtomicBool>,
+    /// Warum ein Zweig aufgehört hat (Aufnahme oder Wiedergabe).
+    stoerung: Stoerung,
+    /// Wie viele Blöcke in Folge völlig still waren.
+    stille: Arc<AtomicU32>,
     /// Umstellen der Sendeseite.
     einstellungen: Kanal<Sendeeinstellungen>,
     /// Wie die Geräte heißen (für die Oberfläche). Die Geräte selbst gehören
@@ -161,6 +191,8 @@ impl Pfad {
         let steuerung = Arc::new(Steuerung::neu());
         let pegel = Arc::new(AtomicU8::new(0));
         let laeuft = Arc::new(AtomicBool::new(true));
+        let stoerung: Stoerung = Arc::new(Mutex::new(None));
+        let stille = Arc::new(AtomicU32::new(0));
         // Höchstens zwei Sekunden: mehr braucht AEC3 nicht, und der Speicher
         // soll nicht wachsen, wenn die Wiedergabe stockt.
         let gehoert: Arc<Mutex<std::collections::VecDeque<Vec<f32>>>> =
@@ -191,6 +223,8 @@ impl Pfad {
             let laeuft = laeuft.clone();
             let einstellungen_start = einstellungen.clone();
             let selbsthoeren_start = einstellungen.selbsthoeren;
+            let stoerung_auf = stoerung.clone();
+            let stille_auf = stille.clone();
             std::thread::Builder::new()
                 .name("sprechwerk-aufnahme".into())
                 .spawn(move || {
@@ -221,11 +255,17 @@ impl Pfad {
                             sender.einstellen(neu);
                         }
                         if let Err(fehler) = quelle.lies(&mut roh) {
-                            eprintln!("Aufnahme ({name}): {fehler}");
+                            // Geht auf macOS beim Start aus dem Finder ins
+                            // Nichts: kein Terminal, also kein `stderr`. Der
+                            // Grund muss dorthin, wo man ihn sieht.
+                            setze_stoerung(&stoerung_auf, format!("Aufnahme ({name}): {fehler}"));
                             break;
                         }
                         let werte = pcm::bytes_nach_i16(&roh);
                         let mut block = pcm::nach_f32(&werte);
+                        // Still? Zählen, damit die Oberfläche warnen kann.
+                        let stand = stille_zaehlen(stille_auf.load(Ordering::Relaxed), &block);
+                        stille_auf.store(stand, Ordering::Relaxed);
                         // Vor der Sendeverarbeitung abgegriffen und **ohne**
                         // Sperre für Schwelle und Noisegate: beim Sprechtest
                         // will man sich auch leise hören, und mit gedrückter
@@ -252,12 +292,14 @@ impl Pfad {
                                 }
                             }
                             Err(fehler) => {
-                                eprintln!("Aufnahme ({name}): {fehler}");
+                                setze_stoerung(
+                                    &stoerung_auf,
+                                    format!("Aufnahme ({name}): {fehler}"),
+                                );
                                 break;
                             }
                         }
                     }
-                    eprintln!("Aufnahme beendet ({name})");
                 })
                 .context("Aufnahmethread")?;
         }
@@ -278,6 +320,7 @@ impl Pfad {
             // seine eigene Kopie. `Pfad` hält ihn nicht — sonst wäre das Feld
             // ein zweiter Besitzer ohne Aufgabe.
             let gehoert_ausgabe = gehoert_aufnahme;
+            let stoerung_ab = stoerung.clone();
             std::thread::Builder::new()
                 .name("sprechwerk-wiedergabe".into())
                 .spawn(move || {
@@ -328,7 +371,8 @@ impl Pfad {
                         // aber nicht gesendet und nicht als Echo gerechnet.
                         let eigen = eigener.take();
                         selbsthoeren_mischen(&mut block, eigen.as_deref(), taub);
-                        if senke.schreibe(&pcm::i16_nach_bytes(&block)).is_err() {
+                        if let Err(fehler) = senke.schreibe(&pcm::i16_nach_bytes(&block)) {
+                            setze_stoerung(&stoerung_ab, format!("Wiedergabe: {fehler}"));
                             break;
                         }
                         // Fester Takt: 20 ms je Block, Drift wird ausgeglichen.
@@ -354,6 +398,8 @@ impl Pfad {
             zu_hoeren: hoer_tx,
             pegel,
             laeuft,
+            stoerung,
+            stille,
             einstellungen: stell_tx,
             name_aufnahme,
             name_wiedergabe,
@@ -388,6 +434,21 @@ impl Pfad {
     /// Mikrofonpegel 0–100.
     pub fn pegel(&self) -> u8 {
         self.pegel.load(Ordering::Relaxed)
+    }
+
+    /// Warum der Pfad aufgehört hat, einen Zweig zu bedienen (Aufnahme oder
+    /// Wiedergabe). `None` heißt: alles läuft.
+    pub fn stoerung(&self) -> Option<String> {
+        self.stoerung.lock().ok().and_then(|s| s.clone())
+    }
+
+    /// Wie viele 20-ms-Blöcke in Folge **völlig** still waren.
+    ///
+    /// 50 Blöcke sind eine Sekunde. Ein Mikrofon, dessen Zugriff verweigert
+    /// wurde, liefert exakt Nullen — das ist von „niemand spricht" nicht zu
+    /// unterscheiden, außer man zählt.
+    pub fn stille_bloecke(&self) -> u32 {
+        self.stille.load(Ordering::Relaxed)
     }
 
     /// Welche Geräte benutzt werden (für Meldungen).
@@ -447,6 +508,27 @@ mod tests {
         s.taste_setzen(true);
         s.stumm_setzen(true);
         assert!(!s.senden_erlaubt(), "stumm hat Vorrang");
+    }
+
+    #[test]
+    fn stille_wird_gezaehlt_und_ton_setzt_zurueck() {
+        let still = vec![0.0f32; 4];
+        let laut = vec![0.0, 0.2, 0.0, 0.0];
+        assert_eq!(stille_zaehlen(0, &still), 1);
+        assert_eq!(stille_zaehlen(41, &still), 42);
+        assert_eq!(stille_zaehlen(42, &laut), 0, "ein Wert genügt");
+    }
+
+    #[test]
+    fn die_erste_stoerung_gilt() {
+        let ziel: Stoerung = Arc::new(Mutex::new(None));
+        setze_stoerung(&ziel, "Aufnahme: verweigert".into());
+        setze_stoerung(&ziel, "Wiedergabe: auch".into());
+        assert_eq!(
+            ziel.lock().unwrap().as_deref(),
+            Some("Aufnahme: verweigert"),
+            "die Ursache, nicht die Folge"
+        );
     }
 
     #[test]

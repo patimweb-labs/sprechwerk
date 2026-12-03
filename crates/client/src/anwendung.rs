@@ -1041,8 +1041,14 @@ fn nimm_schluesselpaket(
     eigener: &Schluessel,
     paket: crate::verschluesselung::Paket<'_>,
 ) {
-    if let Err(fehler) = verwaltung.nimm_paket(paket, eigener, &verbindung.mitglieder) {
-        eprintln!("Schlüsselpaket abgelehnt: {fehler}");
+    match verwaltung.nimm_paket(paket, eigener, &verbindung.mitglieder) {
+        Ok(()) => {}
+        Err(fehler) => {
+            // Ins Bild, nicht nur auf `stderr`: sonst wartet man stumm auf
+            // einen Schlüssel, der gerade abgelehnt wurde.
+            verwaltung.setze_notiz(Some(format!("Schlüsselpaket abgelehnt: {fehler}")));
+            eprintln!("Schlüsselpaket abgelehnt: {fehler}");
+        }
     }
 }
 
