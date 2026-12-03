@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.2.1](https://github.com/patimweb-labs/sprechwerk/compare/v3.2.0...v3.2.1) (2026-12-03)
+
+
+### Behoben
+
+* **audio:** toter Tonweg und fehlender Schlüssel werden sichtbar ([9fa91e8](https://github.com/patimweb-labs/sprechwerk/commit/9fa91e82857556febcd3774a4565b120cca1bab0))
+* **audio:** toter Tonweg und fehlender Schlüssel werden sichtbar ([6c38173](https://github.com/patimweb-labs/sprechwerk/commit/6c381734d5c204afa4c58b07f407958514de85ab))
+
 ## [3.2.0](https://github.com/patimweb-labs/sprechwerk/compare/v3.1.1...v3.2.0) (2026-12-01)
 
 
